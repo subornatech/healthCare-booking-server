@@ -1,25 +1,122 @@
-import express, { Application, Request, Response } from 'express';
-import cors from 'cors';
-import { OperatorController } from './modules/operator/operator.controller';
-import router from './routes';
-import globalErrorHandler from './middlewares/globalErrorHandler';
+import express, { type Application, type Request, type Response } from "express";
+import cors from "cors";
+import helmet from "helmet";
+import { rateLimit } from "express-rate-limit";
+import mongoose from "mongoose";
 
+import router from "./routes";
+import env, { allowedOrigins } from "./config/env";
+import { requestId } from "./middlewares/request-id";
+import { notFound } from "./middlewares/not-found";
+import globalErrorHandler from "./middlewares/globalErrorHandler";
+import { logger } from "./shared/logger";
 
-const app : Application = express();
-app.use(cors());
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+const log = logger.child("app");
 
-app.use('/api/v1', router)
+const app: Application = express();
 
+/*
+ * Render terminates TLS at its own proxy. Trust exactly one hop so `req.ip`
+ * (used by the rate limiter) and secure cookie flags resolve correctly.
+ * Without this express-rate-limit refuses to run correctly behind a proxy.
+ */
+app.set("trust proxy", 1);
 
-app.get('/', (req:Request, res:Response) => {
+// ── Security headers ─────────────────────────────────────────────────
+app.use(helmet());
+
+// ── Correlation id (before everything that might log) ────────────────
+app.use(requestId);
+
+// ── CORS ─────────────────────────────────────────────────────────────
+// Explicit allow-list + credentials. A wildcard origin is incompatible with
+// credentialed cookies, which Better Auth depends on.
+app.use(
+  cors({
+    origin(origin, callback) {
+      // No Origin header → server-to-server (SSLCommerz IPN, curl, health).
+      if (!origin) {
+        callback(null, true);
+        return;
+      }
+      callback(null, allowedOrigins.includes(origin));
+    },
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-Request-Id"],
+    exposedHeaders: ["X-Request-Id"],
+    maxAge: 600,
+  }),
+);
+
+// ── Body parsing ─────────────────────────────────────────────────────
+app.use(express.json({ limit: "100kb" }));
+app.use(express.urlencoded({ extended: true, limit: "100kb" }));
+
+// ── Rate limiting ────────────────────────────────────────────────────
+// Global backstop; auth and AI routes get their own tighter limits in Phase 1.
+const limiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: env.RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  // Health checks must never be throttled or Render will restart the service.
+  skip: (req) => req.path === "/api/health",
+  message: {
+    success: false,
+    error: { code: "RATE_LIMITED", message: "Too many requests. Please try again shortly." },
+  },
+});
+app.use(limiter);
+
+// ── Routes ───────────────────────────────────────────────────────────
+app.get("/", (_req: Request, res: Response) => {
   res.status(200).json({
     success: true,
-    message: 'Express TypeScript API is running',
+    message: "CareSync API is running",
   });
-}); 
+});
 
+/*
+ * Liveness/readiness probe for Render.
+ * Returns 503 when MongoDB is unreachable so the platform reports a degraded
+ * instance instead of serving traffic it cannot fulfil.
+ */
+app.get("/api/health", (_req: Request, res: Response) => {
+  // Mongoose ReadyState: 0 disconnected · 1 connected · 2 connecting ·
+  // 3 disconnecting · 99 uninitialized (typed as a union, hence a lookup table).
+  const states: Record<number, string> = {
+    0: "disconnected",
+    1: "connected",
+    2: "connecting",
+    3: "disconnecting",
+    99: "uninitialized",
+  };
+  const readyState: number = mongoose.connection.readyState;
+  const database = states[readyState] ?? "unknown";
+  const healthy = readyState === 1;
+
+  res.status(healthy ? 200 : 503).json({
+    success: healthy,
+    data: {
+      status: healthy ? "ok" : "degraded",
+      database,
+      uptime: process.uptime(),
+      timestamp: new Date().toISOString(),
+    },
+  });
+});
+
+app.use("/api/v1", router);
+
+// ── 404, then the error boundary (both must be last) ─────────────────
+app.use(notFound);
 app.use(globalErrorHandler);
+
+log.info("Express application configured", {
+  env: env.NODE_ENV,
+  origins: allowedOrigins.length,
+  rateLimit: env.RATE_LIMIT_MAX,
+});
 
 export default app;

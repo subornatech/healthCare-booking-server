@@ -1,15 +1,83 @@
-import dotenv from 'dotenv';
+import dotenv from "dotenv";
+import { z } from "zod";
 
 dotenv.config();
 
-interface EnvConfig {
-  PORT: number;
-  NODE_ENV: string;
-  DATABASE_URL:string;
+/**
+ * Environment configuration — validated once at boot.
+ *
+ * Why validation matters here: the previous version cast `process.env` values
+ * with `as string`, so a missing or whitespace-padded value surfaced much
+ * later as a confusing runtime failure. Now the process exits immediately with
+ * a readable list of problems.
+ *
+ * All values are trimmed first, which quietly fixes the leading space that
+ * currently sits in `DATABASE_URL` and the trailing space in `NODE_ENV`
+ * without editing the developer's `.env`.
+ *
+ * Everything downstream imports `env` from this module — no other file reads
+ * `process.env` directly.
+ */
+
+function readTrimmedEnv(): Record<string, string | undefined> {
+  const source: Record<string, string | undefined> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    source[key] = typeof value === "string" ? value.trim() : value;
+  }
+  return source;
 }
-const env: EnvConfig = {
-  PORT: Number(process.env.PORT) || 8080,
-  NODE_ENV:process.env.NODE_ENV as string,
-  DATABASE_URL:process.env.DATABASE_URL as string,
-};
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  PORT: z.coerce.number().int().min(1).max(65535).default(8080),
+  DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
+
+  /** Comma-separated browser origins allowed by CORS. */
+  CLIENT_URL: z.string().min(1).default("http://localhost:3000"),
+
+  /** Requests per IP per 15-minute window. */
+  RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(300),
+  LOG_LEVEL: z.string().min(1).optional(),
+
+  // ── Phase 1: auth ────────────────────────────────────────────────
+  // Optional so the API still boots before Better Auth is mounted.
+  BETTER_AUTH_SECRET: z.string().min(1).optional(),
+  BETTER_AUTH_URL: z.string().min(1).optional(),
+  GOOGLE_CLIENT_ID: z.string().min(1).optional(),
+  GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
+
+  // ── Phase 4: SSLCommerz Sandbox ──────────────────────────────────
+  SSLCOMMERZ_STORE_ID: z.string().min(1).optional(),
+  SSLCOMMERZ_STORE_PASSWORD: z.string().min(1).optional(),
+  SSLCOMMERZ_BASE_URL: z.string().min(1).optional(),
+
+  // ── Phase 7: Gemini ──────────────────────────────────────────────
+  GEMINI_API_KEY: z.string().min(1).optional(),
+
+  // ── Integrations ─────────────────────────────────────────────────
+  IMGBB_API_KEY: z.string().min(1).optional(),
+});
+
+const parsed = envSchema.safeParse(readTrimmedEnv());
+
+if (!parsed.success) {
+  console.error("\n✖ Invalid environment configuration:\n");
+  for (const issue of parsed.error.issues) {
+    console.error(`   • ${issue.path.join(".") || "(root)"} — ${issue.message}`);
+  }
+  console.error("\n   Copy api/.env.example to api/.env and fill in the required values.\n");
+  process.exit(1);
+}
+
+export const env = Object.freeze(parsed.data);
+
+/** Browser origins allowed by CORS, already split and de-blanked. */
+export const allowedOrigins: readonly string[] = Object.freeze(
+  env.CLIENT_URL.split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean),
+);
+
+export type Env = typeof env;
+
 export default env;
