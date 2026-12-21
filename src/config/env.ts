@@ -35,6 +35,9 @@ const envSchema = z.object({
   /** Comma-separated browser origins allowed by CORS. */
   CLIENT_URL: z.string().min(1).default("http://localhost:3000"),
 
+  /** Publicly reachable backend origin, used to build SSLCommerz callbacks. */
+  PUBLIC_API_URL: z.string().min(1).default("http://localhost:8080"),
+
   /** Requests per IP per 15-minute window. */
   RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(300),
   LOG_LEVEL: z.string().min(1).optional(),

@@ -1,65 +1,54 @@
-
-import { NextFunction, Request, Response } from "express";
+import { userIdOf } from "../../middlewares/auth";
+import { asyncHandler } from "../../shared/async-handler";
+import { sendSuccess } from "../../shared/api-response";
+import type { SearchOperatorsInput, VerificationQueueInput } from "./operator.schema";
 import { OperatorService } from "./operator.service";
 
-const getAllOperators = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-) => {
-  try {
-    const result = await OperatorService.getAllOperators();
+/** Existing public list endpoint — now filtered, sorted and paginated. */
+const getAllOperators = asyncHandler(async (req, res) => {
+  const { items, meta } = await OperatorService.searchOperators(req.query as SearchOperatorsInput);
+  sendSuccess(res, items, { meta });
+});
 
-    res.status(200).json({
-      success: true,
-      message: "Operators retrieved successfully",
-      data: result,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+/** Existing create endpoint — identity now comes from the session. */
+const createOperator = asyncHandler(async (req, res) => {
+  sendSuccess(res, await OperatorService.createOperator(userIdOf(req), req.body), { status: 201 });
+});
 
-const createOperator = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-) => {
-  try {
-    const result = await OperatorService.createOperator(req.body);
+/** Existing detail endpoint. */
+const getOperatorById = asyncHandler(async (req, res) => {
+  sendSuccess(res, await OperatorService.getOperatorById(String(req.params.id)));
+});
 
-    res.status(201).json({
-      success: true,
-      message: "Operator created successfully",
-      data: result,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+const getMine = asyncHandler(async (req, res) => {
+  sendSuccess(res, await OperatorService.getMine(userIdOf(req)));
+});
 
+const updateMine = asyncHandler(async (req, res) => {
+  sendSuccess(res, await OperatorService.updateMine(userIdOf(req), req.body));
+});
 
-const getOperatorById = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-) => {
-  try {
-    const { id } = req.params  as { id: string };
-    const result = await OperatorService.getOperatorById(id);
+const getFeatured = asyncHandler(async (_req, res) => {
+  sendSuccess(res, await OperatorService.getFeatured());
+});
 
-    res.status(200).json({
-      success: true,
-      message: "Operators retrieved successfully",
-      data: result,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+const listForVerification = asyncHandler(async (req, res) => {
+  const query = req.query as VerificationQueueInput;
+  const { items, meta } = await OperatorService.listForVerification(query.status, query.page, query.limit);
+  sendSuccess(res, items, { meta });
+});
+
+const setActive = asyncHandler(async (req, res) => {
+  sendSuccess(res, await OperatorService.setActive(String(req.params.id), req.body.isActive));
+});
 
 export const OperatorController = {
   getAllOperators,
   createOperator,
-  getOperatorById
+  getOperatorById,
+  getMine,
+  updateMine,
+  getFeatured,
+  listForVerification,
+  setActive,
 };

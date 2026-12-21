@@ -66,6 +66,10 @@ export class AppError extends Error {
     return new AppError(429, "RATE_LIMITED", message);
   }
 
+  static serviceUnavailable(code: string, message: string) {
+    return new AppError(503, code, message);
+  }
+
   static internal(message = "Something went wrong on our end.", cause?: unknown) {
     return new AppError(500, "INTERNAL_ERROR", message, { expose: false, cause });
   }

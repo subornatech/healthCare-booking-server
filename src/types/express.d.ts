@@ -1,0 +1,12 @@
+import type { AuthContext } from "../middlewares/auth";
+
+declare global {
+  namespace Express {
+    interface Request {
+      /** Populated by requireAuth — the only trusted source of identity. */
+      auth?: AuthContext;
+    }
+  }
+}
+
+export {};

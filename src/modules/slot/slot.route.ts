@@ -1,0 +1,18 @@
+import { Router } from "express";
+
+import { requireAuth, requireRole } from "../../middlewares/auth";
+import { validate } from "../../middlewares/validate";
+import { SlotController } from "./slot.controller";
+import { createSlotSchema, slotQuerySchema, updateSlotSchema } from "./slot.schema";
+
+const router = Router();
+
+router.get("/", validate(slotQuerySchema, "query"), SlotController.list);
+router.get("/mine", requireAuth, requireRole("OPERATOR"), SlotController.mine);
+router.get("/:id", SlotController.getById);
+
+router.post("/", requireAuth, requireRole("OPERATOR"), validate(createSlotSchema), SlotController.create);
+router.patch("/:id", requireAuth, requireRole("OPERATOR"), validate(updateSlotSchema), SlotController.update);
+router.delete("/:id", requireAuth, requireRole("OPERATOR"), SlotController.remove);
+
+export const SlotRoutes = router;

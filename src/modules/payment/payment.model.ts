@@ -1,0 +1,29 @@
+import mongoose, { Schema } from "mongoose";
+
+import type { IPayment } from "./payment.interface";
+
+const paymentSchema = new Schema<IPayment>(
+  {
+    appointment: { type: Schema.Types.ObjectId, ref: "Appointment", required: true, unique: true },
+    patient: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    transactionId: { type: String, required: true, unique: true },
+    bookingReference: { type: String, required: true, unique: true },
+    amount: { type: Number, required: true, min: 0 },
+    currency: { type: String, default: "BDT" },
+    status: {
+      type: String,
+      enum: ["Initiated", "Paid", "Failed", "Cancelled", "Refunded"],
+      default: "Initiated",
+    },
+    gateway: { type: String, default: "sslcommerz" },
+    gatewayResponse: { type: Schema.Types.Mixed, default: {} },
+    paidAt: { type: Date, default: null },
+    failureReason: { type: String, default: "" },
+  },
+  { timestamps: true },
+);
+
+paymentSchema.index({ patient: 1, createdAt: -1 });
+paymentSchema.index({ status: 1, createdAt: -1 });
+
+export const Payment = mongoose.models.Payment || mongoose.model<IPayment>("Payment", paymentSchema);

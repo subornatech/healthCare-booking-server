@@ -1,15 +1,14 @@
 import mongoose, { Schema } from "mongoose";
-import { IOperator, OperatorType,  } from "./operator.interface";
+import { IOperator, OperatorType, type VerificationStatus } from "./operator.interface";
 
 
 const operatorSchema = new  Schema<IOperator>(
 
    { userId:{
-    type:String,
+    type: Schema.Types.ObjectId,
+    ref: "User",
     required:true,
     unique:true,
-    trim:true,
-
 
     },
 
@@ -60,6 +59,13 @@ country:{
     default:"Bangladesh",
    }, 
 
+department: {
+    type: Schema.Types.ObjectId,
+    ref: "Department",
+    default: null,
+    index: true,
+   },
+
 //    Doctor fields
    specialization:{
     type:String,
@@ -97,6 +103,10 @@ country:{
     type:[String],
     default: [],
    }, 
+   modes:{
+    type:[String],
+    default: ["In-Person", "Online"],
+   },
    openHours:{
     type:String,
     default:"",
@@ -106,38 +116,52 @@ country:{
     default:"",
    },
 
-  //  // Verification
-  //   registrationNumber: {
-  //     type: String,
-  //     required: [true, "Registration number is required"],
-  //     trim: true,
-  //   },
+  // Verification — previously commented out; now active and extended.
+   registrationNumber: {
+     type: String,
+     trim: true,
+     default: "",
+   },
 
-  //   verificationDocument: {
-  //     type: String,
-  //     default: "",
-  //   },
+   verificationDocument: {
+     type: String,
+     default: "",
+   },
 
-  //   verificationStatus: {
-  //     type: String,
-  //     enum: ["Pending", "Approved", "Rejected"] satisfies VerificationStatus[],
-  //     default: "Pending",
-  //   },
+   verificationStatus: {
+     type: String,
+     enum: ["Pending", "Approved", "Rejected"] satisfies VerificationStatus[],
+     default: "Pending",
+     index: true,
+   },
 
-  //   rejectionReason: {
-  //     type: String,
-  //     default: "",
-  //   },
+   rejectionReason: {
+     type: String,
+     default: "",
+   },
 
-  //   isVerified: {
-  //     type: Boolean,
-  //     default: false,
-  //   },
+   isVerified: {
+     type: Boolean,
+     default: false,
+   },
 
-  //   isActive: {
-  //     type: Boolean,
-  //     default: true,
-  //   },
+   isActive: {
+     type: Boolean,
+     default: true,
+   },
+
+   ratingAverage: {
+     type: Number,
+     default: 0,
+     min: 0,
+     max: 5,
+   },
+
+   ratingCount: {
+     type: Number,
+     default: 0,
+     min: 0,
+   },
   
 
 
@@ -149,6 +173,14 @@ country:{
 
 ) 
 
-export const Operator=mongoose.model<IOperator>("Operator",operatorSchema);
+// Indexes for Challenge 4 (compound search) and the verification queue.
+// (`userId`, `email` and `phone` are already unique on their field definitions.)
+operatorSchema.index({ department: 1, consultationFee: 1 });
+operatorSchema.index({ isVerified: 1, operatorType: 1, department: 1 });
+operatorSchema.index({ city: 1, country: 1 });
+operatorSchema.index({ verificationStatus: 1, createdAt: -1 });
+operatorSchema.index({ name: "text", specialization: "text", bio: "text" });
+
+export const Operator = mongoose.models.Operator || mongoose.model<IOperator>("Operator", operatorSchema);
 
 

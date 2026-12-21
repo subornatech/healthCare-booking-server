@@ -2,13 +2,10 @@
 
 Backend for **CareSync — Next-Gen Telehealth & Specialist Care Booking Platform**.
 A separate Express + TypeScript service that owns the MongoDB data layer,
-authentication, payments, analytics and the AI assistant.
+authentication boundary, booking domain, payments, analytics and notifications.
 
-> **Status:** infrastructure complete, product modules in progress.
-> The `operator` module works today; auth, slots, appointments, payments,
-> analytics and AI land per `../docs/development-roadmap.md`.
-
-**Frontend:** `../web` (Next.js) · **Design docs:** `../docs/`
+**Frontend:** `../web` (Next.js, defaults to `http://localhost:8080`) ·
+**Design docs:** `../docs/`
 
 ---
 
@@ -17,13 +14,13 @@ authentication, payments, analytics and the AI assistant.
 | Layer | Choice |
 |---|---|
 | Runtime | Node.js 22 |
-| Framework | Express 5 (TypeScript, ESM-compatible `Node16` resolution) |
+| Framework | Express 5 (TypeScript, `Node16` resolution, CommonJS output) |
 | Database | MongoDB Atlas via Mongoose 9 |
-| Validation | Zod |
-| Security | helmet, express-rate-limit, explicit CORS allow-list |
-| Auth | Better Auth + Google OAuth *(Phase 1, mounted at `/api/auth`)* |
-| Payments | SSLCommerz Sandbox *(Phase 4)* |
-| AI | Gemini API *(Phase 7)* |
+| Validation | Zod (strict schemas — unknown fields rejected) |
+| Auth boundary | Signed JWT (Better Auth JWT plugin compatible) + `requireAuth` / `requireRole` |
+| Security | helmet, express-rate-limit, credentialed explicit-origin CORS |
+| Payments | SSLCommerz Sandbox — gateway-verified server-to-server |
+| AI | Gemini *(Phase 7, not yet mounted)* |
 | Lint / build | ESLint 9 flat config, `tsc` |
 
 ---
@@ -31,20 +28,11 @@ authentication, payments, analytics and the AI assistant.
 ## Local setup
 
 ```bash
-# 1. Install dependencies
 npm install
-
-# 2. Create your environment file (never commit the real one)
-cp .env.example .env
-#    then edit .env — at minimum DATABASE_URL must point at your Atlas cluster
-
-# 3. Start in watch mode (tsx + nodemon)
-npm run dev
+cp .env.example .env          # never commit the real .env
+# at minimum set DATABASE_URL and BETTER_AUTH_SECRET
+npm run dev                   # http://localhost:8080
 ```
-
-The server listens on `http://localhost:8080` by default.
-
-Verify it:
 
 ```bash
 curl http://localhost:8080/api/health
@@ -55,15 +43,14 @@ curl http://localhost:8080/api/health
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Watch-mode server via `tsx` (no build step needed) |
+| `npm run dev` | Watch mode (`tsx` + nodemon) |
 | `npm run build` | Compile `src/` → `dist/` |
-| `npm start` | Run the compiled build (`node dist/server.js`) |
+| `npm start` | Run the compiled build |
 | `npm run type-check` | `tsc --noEmit` |
-| `npm run lint` | ESLint over the whole repo |
-| `npm run lint:fix` | ESLint with autofix |
-| `npm test` | Placeholder — no test suite exists yet |
+| `npm run lint` / `lint:fix` | ESLint |
+| `npx tsx scripts/verify-modules.ts` | 36 live checks against Atlas (see below) |
 
-**Verify before every commit:** `npm run type-check && npm run build && npm run lint`
+**Verify before every commit:** `npm run type-check && npm run build && npm run lint`.
 
 ---
 
@@ -71,127 +58,125 @@ curl http://localhost:8080/api/health
 
 ```
 api/
-├── .env.example          every variable the app reads, with placeholders
-├── .gitignore            ignores node_modules, dist, .env (keeps .env.example)
-├── eslint.config.mjs     ESLint 9 flat config (non-type-aware, fast)
-├── tsconfig.json         strict TS, Node16 resolution, src/ → dist/
-└── src/
-    ├── server.ts         entrypoint: connect DB, then listen, handle fatal errors
-    ├── app.ts            middleware pipeline, CORS, health check, error boundary
-    ├── routes/index.ts   module registry — new modules are registered here
-    │
-    ├── config/
-    │   ├── env.ts        Zod-validated process.env; trims values, exits on invalid config
-    │   └── db.ts         Mongoose connection + connection event logging
-    │
-    ├── errors/
-    │   └── app-error.ts  AppError: status + machine code + field details
-    │
-    ├── middlewares/
-    │   ├── request-id.ts          x-request-id correlation id on every response
-    │   ├── validate.ts            Zod body/query/params validation → 400 + details
-    │   ├── not-found.ts           JSON 404 for unmatched routes
-    │   └── globalErrorHandler.ts  normalises any failure into the API envelope
-    │
-    ├── shared/
-    │   ├── api-response.ts  sendSuccess / sendError — the only envelope builders
-    │   ├── pagination.ts    .skip()/.limit() parsing + meta block + stable sort
-    │   └── logger.ts        levelled structured logger (pretty in dev, JSON in prod)
-    │
-    └── modules/
-        └── operator/        ★ existing, preserved
-            ├── operator.interface.ts   TypeScript contract
-            ├── operator.model.ts       Mongoose schema (Doctor | Clinic)
-            ├── operator.service.ts     business logic + queries
-            ├── operator.controller.ts  request/response handling
-            └── operator.route.ts       route definitions
+├── .env.example · .gitignore · eslint.config.mjs · tsconfig.json
+├── src/
+│   ├── server.ts             bootstrap: connect DB, listen, graceful failure
+│   ├── app.ts                helmet → request-id → CORS → rate limit → routes
+│   │                         → /api/health → 404 → error boundary
+│   ├── routes/index.ts       module registry — new modules are added here
+│   ├── config/               env.ts (Zod, only reader of process.env) · db.ts
+│   ├── errors/app-error.ts   AppError: status + code + per-field details
+│   ├── middlewares/          auth.ts · validate.ts · request-id.ts · not-found.ts
+│   │                         globalErrorHandler.ts
+│   ├── shared/               api-response.ts · pagination.ts · logger.ts
+│   │                         async-handler.ts
+│   ├── types/express.d.ts    Request.auth augmentation
+│   └── modules/<name>/       interface · model · schema(Zod) · service
+│                             · controller · route
+└── scripts/verify-modules.ts live verification harness
 ```
 
-**The module pattern is the unit of growth.** To add a feature (slots,
-appointments, payments, …) create `src/modules/<name>/` with those same five
-files and register it in `src/routes/index.ts`. Do not restructure existing
-modules.
+### Modules
+
+| Folder | Model | Purpose |
+|---|---|---|
+| `user` | `user` | Better Auth user extended with `role`, `bio`, `phone`; profile + admin role management |
+| `operator` | `operator` | **Existing module, extended**: Doctor/Clinic, department, verification fields, ratings, compound search |
+| `department` | `department` | 6 specialty categories, admin CRUD |
+| `verification` | `verificationrequest` | Credential submission + admin approve/reject, syncs `operator` |
+| `slot` | `slot` | Availability CRUD, overlap detection, unique `{operator,date,startTime}` |
+| `appointment` | `appointment` | Atomic slot claim → 409, patient cancel, operator queue, status transitions |
+| `payment` | `payment` | SSLCommerz initiate + callback verification, idempotency, receipts |
+| `review` | `review` | One review per completed appointment, maintains `operator.ratingAverage` |
+| `prescription` | `prescription` | Doctor-issued medicines/advice, scoped read |
+| `consultation-note` | `consultationnote` | Downloadable consultation documents |
+| `notification` | `notification` | In-app inbox, unread count, mark-read |
+| `wishlist` | `savedspecialist` | Saved specialists, unique `{patient,operator}` |
+| `ticket` | `supportticket` | Public contact form + admin support queue |
+| `analytics` | — | Challenge 1: `$match`/`$group`/`$project` revenue + rating aggregation |
+
+Every model uses `timestamps: true`, ObjectId refs, and indexes on its search fields.
+
+---
+
+## Security rules enforced in code
+
+1. **Identity never comes from the body.** `requireAuth` verifies an HS256 JWT
+   (`sub` = user id) with `BETTER_AUTH_SECRET`, then reloads the user so a stale
+   role claim cannot escalate. `userId`, `role`, `operatorId`, `doctorId`,
+   `status`, `paymentStatus` are rejected by strict Zod schemas, and services
+   allow-list fields defensively.
+2. **Role checks** (`requireRole("USER"|"OPERATOR"|"ADMIN")`) on every protected
+   route → `401` unauthenticated, `403` wrong role.
+3. **Ownership checks in services** — patients see only their own appointments,
+   prescriptions, notes, payments and notifications; operators see only their
+   own slots and queue.
+4. **Atomic booking** — `findOneAndUpdate({_id, status:"Available"}, …)`; a
+   concurrent loser gets `409 SLOT_CONFLICT`.
+5. **Payments** — a redirect is never proof; `val_id` is re-verified against the
+   SSLCommerz validator endpoint, amount/currency are cross-checked, callbacks
+   are idempotent, and one payment confirms exactly one appointment.
+
+> **Integration note:** Better Auth itself is not mounted yet. The middleware
+> verifies the same JWT its plugin will issue; until then, obtain a token from
+> the deployed auth endpoint (or sign one with `BETTER_AUTH_SECRET` for local
+> testing, as the verification harness does).
 
 ---
 
 ## API surface
 
-Base path: `/api/v1`
+Base: `/api/v1` · Health: `/api/health` · Auth: `/api/auth` *(Phase 1)*
 
-| Method | Path | Auth | Notes |
-|---|---|---|---|
-| GET | `/` | — | service banner |
-| GET | `/api/health` | — | liveness/readiness for Render; `503` when MongoDB is down |
-| GET | `/api/v1/operators` | — | list operators |
-| POST | `/api/v1/operators` | *(Phase 1: `OPERATOR`)* | create operator |
-| GET | `/api/v1/operators/:id` | — | operator detail |
+| Method | Path | Access |
+|---|---|---|
+| GET | `/operators`, `/operators/featured`, `/operators/:id` | public |
+| GET | `/departments`, `/departments/:id`, `/reviews`, `/slots` | public |
+| POST | `/tickets` | public contact form |
+| POST/PATCH | `/operators`, `/operators/me`, `/slots`, `/verification/submit` | operator |
+| GET/POST/PATCH | `/appointments`, `/payments/initiate`, `/prescriptions`, `/notes`, `/notifications`, `/wishlist`, `/reviews` | patient/operator as appropriate |
+| GET/PATCH | `/users`, `/verification`, `/analytics/admin`, `/payments/admin/all`, `/tickets` | admin |
+| GET | `/analytics/operator` | operator (Challenge 1) |
+| POST | `/payments/callback/{success,fail,cancel}` | gateway, server-verified |
 
-`/api/auth/*` (Better Auth) will be mounted in Phase 1.
+Success: `{success:true, data, meta?}` · Error:
+`{success:false, error:{code,message,details?,requestId?}}` — this is the exact
+shape the frontend's `unwrapResponse()` consumes.
 
-### Response envelope
+---
 
-The frontend depends on this exact shape — see `../docs/api-design.md`.
+## Verification harness
 
-```jsonc
-// success
-{ "success": true, "data": { … }, "meta": { "page": 1, "limit": 12, "total": 57, "totalPages": 5 } }
+`scripts/verify-modules.ts` exercises every module against the configured Atlas
+database using uniquely named fixtures that it deletes afterwards. It covers
+service logic, ownership rejection, strict-schema injection attempts, the
+concurrent booking race, aggregation output and HTTP status codes.
 
-// error
-{ "success": false, "error": { "code": "SLOT_CONFLICT", "message": "…",
-                               "details": [{ "path": "startTime", "message": "…" }],
-                               "requestId": "…" } }
+```bash
+npx tsx scripts/verify-modules.ts                 # all 36 checks
+npx tsx scripts/verify-modules.ts --only=core     # user/department/operator/verification
+npx tsx scripts/verify-modules.ts --only=booking  # slots/appointments/notifications
+npx tsx scripts/verify-modules.ts --only=records  # reviews/prescriptions/notes/.../payment
 ```
 
-Status codes: `400` validation · `401` unauthenticated · `403` wrong role ·
-`404` not found · `409` conflict/duplicate · `422` semantic · `429` rate limited ·
-`500` unexpected (never leaks internals).
+Current result: **36 checks, exit code 0**.
+
+Payment initiation cannot be live-tested until sandbox credentials and a
+publicly reachable `PUBLIC_API_URL` are configured; the harness asserts the
+fail-closed behaviour (`503 PAYMENT_NOT_CONFIGURED`) and the unique-payment
+constraint instead — no fake gateway responses are used.
 
 ---
 
 ## Environment variables
 
-See [`.env.example`](.env.example) for the full annotated list.
-
-| Variable | Required | Purpose |
-|---|---|---|
-| `DATABASE_URL` | ✅ | MongoDB Atlas connection string |
-| `NODE_ENV` | | `development` \| `test` \| `production` |
-| `PORT` | | defaults to `8080` |
-| `CLIENT_URL` | | comma-separated CORS origins (defaults to `http://localhost:3000`) |
-| `RATE_LIMIT_MAX` | | requests per IP per 15 min (default `300`) |
-| `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_*` | Phase 1 | auth |
-| `SSLCOMMERZ_*` | Phase 4 | payments |
-| `GEMINI_API_KEY` | Phase 7 | AI |
-
-`src/config/env.ts` is the **only** module that reads `process.env`. Values are
-trimmed on read and the process exits with a readable message if required
-values are missing.
-
-> ⚠ **Secrets must never be committed.** `.env` is gitignored; commit only
-> `.env.example` with placeholders.
-
----
+See `.env.example`. Required: `DATABASE_URL`. Set `BETTER_AUTH_SECRET` before
+protected routes are used. CORS origins come from `CLIENT_URL` (comma-separated);
+`PUBLIC_API_URL` builds SSLCommerz callbacks. `src/config/env.ts` trims all
+values and exits on invalid config. **Never commit real secrets.**
 
 ## Deployment (Render)
 
-- **Build:** `npm run build`
-- **Start:** `npm start`
-- **Health check path:** `/api/health` (returns `503` when the database is
-  unreachable, so Render reports a degraded instance rather than serving
-  traffic it cannot fulfil)
-- Set `CLIENT_URL` to the deployed Vercel origin so credentialed CORS works.
-- The app sets `trust proxy` to one hop so secure cookies and client IPs resolve
-  correctly behind Render's proxy.
-
----
-
-## Related documents
-
-| Doc | Contents |
-|---|---|
-| `../docs/requirements.md` | consolidated assignment requirements + open decisions |
-| `../docs/architecture.md` | system topology, middleware pipeline, security posture |
-| `../docs/database-design.md` | collections, indexes, concurrency strategy |
-| `../docs/api-design.md` | full endpoint contract |
-| `../docs/development-roadmap.md` | phase-by-phase plan |
-| `../docs/frontend-architecture.md` | frontend design contract |
+- Build `npm run build`, start `npm start`, health check `/api/health`
+- Set `CLIENT_URL` to the Vercel origin and `PUBLIC_API_URL` to the Render origin
+- `trust proxy` is set to one hop for correct client IPs and secure cookies

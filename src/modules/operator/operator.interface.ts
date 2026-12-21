@@ -1,9 +1,13 @@
 
+import type { Types } from "mongoose";
+
 export type OperatorType = "Doctor" | "Clinic";
+export type VerificationStatus = "Pending" | "Approved" | "Rejected";
 
 export interface IOperator {
   // Common fields
-  userId: string;
+  /** ObjectId reference to the Better Auth `user` document. */
+  userId: Types.ObjectId;
   operatorType: OperatorType;
   name: string;
   email: string;
@@ -13,6 +17,7 @@ export interface IOperator {
   address?: string;
   city: string;
   country: string;
+  department?: Types.ObjectId;
 
   // Doctor fields
   specialization?: string;
@@ -22,8 +27,20 @@ export interface IOperator {
   // Clinic fields
   clinicName?: string;
   services?: string[];
+  /** Consultation modes offered — drives the `mode` search filter. */
+  modes?: string[];
   openHours?: string;
   closeHours?: string;
+
+  // Verification — restored from the previously commented-out block.
+  registrationNumber?: string;
+  verificationDocument?: string;
+  verificationStatus?: VerificationStatus;
+  rejectionReason?: string;
+  isVerified?: boolean;
+  isActive?: boolean;
+  ratingAverage?: number;
+  ratingCount?: number;
 
   // Timestamps
   createdAt?: Date;
