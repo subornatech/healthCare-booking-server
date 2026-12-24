@@ -1,67 +1,70 @@
 /**
- * Authentication middleware.
+ * Authentication middleware — Better Auth is the only authority.
  *
- * Identity is derived exclusively from a verified JWT issued by the Better
- * Auth JWT plugin (which signs `sub` = user id and the `role` claim). The
- * database is then queried so a stale token cannot preserve a revoked role.
- *
- *   - no/invalid token             → 401
- *   - valid token, wrong role      → 403
- *   - OPERATOR routes resolve the operator document from `user._id`
- *
- * Client-supplied `userId` / `role` / `doctorId` never enter this flow.
- *
- * Test note: scripts/verify-modules.ts signs tokens with BETTER_AUTH_SECRET,
- * exactly as the Better Auth JWT plugin does, to exercise the HTTP boundary.
+ * A request is accepted only after a JWT has been cryptographically verified
+ * by Better Auth's JWT plugin (JWKS signature + expiry + issuer + audience).
+ * The JWT is obtained either from the `Authorization` header or, for the
+ * browser's cookie session, minted server-side from that session via
+ * `auth.api.getToken`. Roles and user ids are then re-read from MongoDB —
+ * a token claim is never used as an authorization decision on its own.
  */
-import { verify, type JwtPayload } from "jsonwebtoken";
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import type { Document, Types } from "mongoose";
 
-import env from "../config/env";
-import { AppError } from "../errors/app-error";
-import { Operator } from "../modules/operator/operator.model";
-import { User } from "../modules/user/user.model";
-import type { Role } from "../modules/user/user.interface";
+import { asHeaders, auth } from "../config/auth.js";
+import { AppError } from "../errors/app-error.js";
+import { Operator } from "../modules/operator/operator.model.js";
+import { User } from "../modules/user/user.model.js";
+import type { Role } from "../modules/user/user.interface.js";
 
 export type AuthContext = {
-  /** The authenticated user's ObjectId. */
   userId: Types.ObjectId;
   role: Role;
   email: string;
-  /** Set only when the user owns an Operator document. */
   operatorId?: Types.ObjectId;
   user: Document;
+  /** Verified JWT subject — recorded for audit/debugging only. */
+  tokenSubject: string;
 };
 
-function extractToken(req: Request): string | undefined {
+type Claims = { sub: string; role?: string };
+
+function bearerToken(req: Request): string | undefined {
   const header = req.header("authorization");
   if (header?.startsWith("Bearer ")) return header.slice(7).trim();
   return undefined;
 }
 
+async function verifyJwt(token: string): Promise<Claims> {
+  const result = await auth.api.verifyJWT({ body: { token } });
+  const payload = result?.payload;
+  if (!payload?.sub) throw AppError.unauthorized("Your session is invalid or has expired.");
+
+  return {
+    sub: payload.sub,
+    role: typeof payload.role === "string" ? payload.role : undefined,
+  };
+}
+
+/** Exchange a valid database session cookie for a signed JWT, server-side. */
+async function claimsFromSession(req: Request): Promise<Claims> {
+  if (!req.headers.cookie) throw AppError.unauthorized("A valid access token is required.");
+  try {
+    const { token } = await auth.api.getToken({ headers: asHeaders(req.headers) });
+    return await verifyJwt(token);
+  } catch {
+    throw AppError.unauthorized("Your session is invalid or has expired.");
+  }
+}
+
 export const requireAuth: RequestHandler = async (req: Request, _res: Response, next: NextFunction) => {
   try {
-    const token = extractToken(req);
-    if (!token) throw AppError.unauthorized("A valid access token is required.");
-    if (!env.BETTER_AUTH_SECRET) {
-      throw new AppError(503, "AUTH_NOT_CONFIGURED", "Authentication is not configured on this server.");
-    }
+    const token = bearerToken(req);
+    const claims = token ? await verifyJwt(token) : await claimsFromSession(req);
 
-    let claims: JwtPayload;
-    try {
-      // Better Auth's JWT plugin signs with the same secret, HS256 by default.
-      const verified = verify(token, env.BETTER_AUTH_SECRET, { algorithms: ["HS256"] });
-      claims = typeof verified === "string" ? {} : verified;
-    } catch {
-      throw AppError.unauthorized("Your session is invalid or has expired.");
-    }
-
-    const rawId = claims.sub ?? claims.userId;
-    if (typeof rawId !== "string") throw AppError.unauthorized("Your session is missing an identity.");
-
-    // Roles come from the database, never from a stale/untrusted token claim.
-    const user = await User.findById(rawId).lean();
+    // Identity and role come from the database, never from a client payload
+    // or an unverified/stale token claim.
+    const user = await User.findById(claims.sub).lean();
     if (!user) throw AppError.unauthorized("This account no longer exists.");
 
     const role: Role = (["USER", "OPERATOR", "ADMIN"] as const).includes(user.role as Role)
@@ -73,6 +76,7 @@ export const requireAuth: RequestHandler = async (req: Request, _res: Response, 
       role,
       email: user.email,
       user: user as unknown as Document,
+      tokenSubject: claims.sub,
     };
 
     if (role === "OPERATOR") {
@@ -102,7 +106,6 @@ export function requireRole(...roles: Role[]): RequestHandler {
   };
 }
 
-/** Narrow helper used by services that must fail when no operator profile exists. */
 export function operatorIdOf(req: Request): Types.ObjectId {
   if (!req.auth?.operatorId) {
     throw AppError.forbidden("An operator profile is required for this action.");
@@ -110,7 +113,6 @@ export function operatorIdOf(req: Request): Types.ObjectId {
   return req.auth.operatorId;
 }
 
-/** Narrow helper for the authenticated user id. */
 export function userIdOf(req: Request): Types.ObjectId {
   if (!req.auth) throw AppError.unauthorized();
   return req.auth.userId;

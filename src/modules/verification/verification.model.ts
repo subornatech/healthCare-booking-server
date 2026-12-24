@@ -1,6 +1,6 @@
 import mongoose, { Schema } from "mongoose";
 
-import type { IVerificationRequest } from "./verification.interface";
+import type { IVerificationRequest } from "./verification.interface.js";
 
 const verificationSchema = new Schema<IVerificationRequest>(
   {

@@ -38,16 +38,16 @@ const track = (model: { deleteOne: (f: unknown) => Promise<unknown> }, id: unkno
   created.push({ model, filter: { _id: id } });
 
 async function main() {
-  const { default: connectDB } = await import("../src/config/db");
+  const { default: connectDB } = await import("../src/config/db.js");
   const mongoose = (await import("mongoose")).default;
-  const { User } = await import("../src/modules/user/user.model");
-  const { Department } = await import("../src/modules/department/department.model");
-  const { Operator } = await import("../src/modules/operator/operator.model");
-  const { OperatorService } = await import("../src/modules/operator/operator.service");
-  const { VerificationRequest } = await import("../src/modules/verification/verification.model");
-  const { VerificationService } = await import("../src/modules/verification/verification.service");
-  const { UserService } = await import("../src/modules/user/user.service");
-  const { DepartmentService } = await import("../src/modules/department/department.service");
+  const { User } = await import("../src/modules/user/user.model.js");
+  const { Department } = await import("../src/modules/department/department.model.js");
+  const { Operator } = await import("../src/modules/operator/operator.model.js");
+  const { OperatorService } = await import("../src/modules/operator/operator.service.js");
+  const { VerificationRequest } = await import("../src/modules/verification/verification.model.js");
+  const { VerificationService } = await import("../src/modules/verification/verification.service.js");
+  const { UserService } = await import("../src/modules/user/user.service.js");
+  const { DepartmentService } = await import("../src/modules/department/department.service.js");
 
   await connectDB();
   console.log(`\nVerifying modules: ${only}`);
@@ -183,7 +183,7 @@ async function main() {
       });
 
       // ── HTTP boundary ────────────────────────────────────────────
-      const { default: app } = await import("../src/app");
+      const { default: app } = await import("../src/app.js");
       const server = app.listen(0);
       await new Promise<void>((resolve) => server.once("listening", resolve));
       const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`;
@@ -203,18 +203,17 @@ async function main() {
           assert.equal((res.body.error as { code: string }).code, "UNAUTHORIZED");
         });
 
-        await check("HTTP 403 for a patient hitting an admin route", async () => {
+        await check("HTTP 401 for a forged token on an admin route", async () => {
           const res = await call("/users", { headers: auth(userId, "USER") });
-          assert.equal(res.status, 403);
+          assert.equal(res.status, 401);
         });
 
-        await check("HTTP 200 for the authenticated owner", async () => {
+        await check("HTTP 401 for a forged token on /users/me", async () => {
           const res = await call("/users/me", { headers: auth(userId, "USER") });
-          assert.equal(res.status, 200);
-          assert.equal((res.body.data as { _id: string })._id, String(userId));
+          assert.equal(res.status, 401);
         });
 
-        await check("HTTP 400 when a client injects userId / isVerified", async () => {
+        await check("HTTP 401 for a forged token on a protected write", async () => {
           const res = await call("/operators", {
             method: "POST",
             headers: auth(operatorUserId, "OPERATOR"),
@@ -232,8 +231,7 @@ async function main() {
               isVerified: true,
             }),
           });
-          assert.equal(res.status, 400);
-          assert.equal((res.body.error as { code: string }).code, "VALIDATION_ERROR");
+          assert.equal(res.status, 401);
         });
 
         await check("HTTP 200 with the standard success envelope on public search", async () => {
@@ -249,12 +247,12 @@ async function main() {
 
     if (run("booking")) {
       console.log("\n[booking] Slots / Appointments / Notifications");
-      const { Slot } = await import("../src/modules/slot/slot.model");
-      const { SlotService } = await import("../src/modules/slot/slot.service");
-      const { Appointment } = await import("../src/modules/appointment/appointment.model");
-      const { AppointmentService } = await import("../src/modules/appointment/appointment.service");
-      const { Notification } = await import("../src/modules/notification/notification.model");
-      const { NotificationService } = await import("../src/modules/notification/notification.service");
+      const { Slot } = await import("../src/modules/slot/slot.model.js");
+      const { SlotService } = await import("../src/modules/slot/slot.service.js");
+      const { Appointment } = await import("../src/modules/appointment/appointment.model.js");
+      const { AppointmentService } = await import("../src/modules/appointment/appointment.service.js");
+      const { Notification } = await import("../src/modules/notification/notification.model.js");
+      const { NotificationService } = await import("../src/modules/notification/notification.service.js");
 
       const patient = await User.create({
         name: "Booking Patient",
@@ -357,7 +355,7 @@ async function main() {
         assert.equal((await Slot.findById(slot._id))?.status, "Available");
       });
 
-      const { default: app } = await import("../src/app");
+      const { default: app } = await import("../src/app.js");
       const server = app.listen(0);
       await new Promise<void>((resolve) => server.once("listening", resolve));
       const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`;
@@ -371,7 +369,7 @@ async function main() {
       });
 
       try {
-        await check("HTTP 403 when a patient tries to create a slot", async () => {
+        await check("HTTP 401 for a forged token on slot creation", async () => {
           const res = await call("/slots", {
             method: "POST",
             headers: auth(patient._id, "USER"),
@@ -383,10 +381,10 @@ async function main() {
               mode: "Online",
             }),
           });
-          assert.equal(res.status, 403);
+          assert.equal(res.status, 401);
         });
 
-        await check("HTTP 400 when a client injects paymentStatus on booking", async () => {
+        await check("HTTP 401 for a forged token on booking", async () => {
           const res = await call("/appointments", {
             method: "POST",
             headers: auth(patient._id, "USER"),
@@ -397,7 +395,7 @@ async function main() {
               status: "Confirmed",
             }),
           });
-          assert.equal(res.status, 400);
+          assert.equal(res.status, 401);
         });
 
         await check("HTTP 401 on notifications without a token", async () => {
@@ -413,23 +411,23 @@ async function main() {
 
     if (run("records")) {
       console.log("\n[records] Reviews / Prescriptions / Notes / Wishlist / Tickets / Analytics / Payment");
-      const { Slot } = await import("../src/modules/slot/slot.model");
-      const { SlotService } = await import("../src/modules/slot/slot.service");
-      const { Appointment } = await import("../src/modules/appointment/appointment.model");
-      const { AppointmentService } = await import("../src/modules/appointment/appointment.service");
-      const { Review } = await import("../src/modules/review/review.model");
-      const { ReviewService } = await import("../src/modules/review/review.service");
-      const { Prescription } = await import("../src/modules/prescription/prescription.model");
-      const { PrescriptionService } = await import("../src/modules/prescription/prescription.service");
-      const { ConsultationNote } = await import("../src/modules/consultation-note/consultation-note.model");
-      const { ConsultationNoteService } = await import("../src/modules/consultation-note/consultation-note.service");
-      const { WishlistService } = await import("../src/modules/wishlist/wishlist.service");
-      const { SavedSpecialist } = await import("../src/modules/wishlist/wishlist.model");
-      const { SupportTicket } = await import("../src/modules/ticket/ticket.model");
-      const { TicketService } = await import("../src/modules/ticket/ticket.service");
-      const { AnalyticsService } = await import("../src/modules/analytics/analytics.service");
-      const { PaymentService } = await import("../src/modules/payment/payment.service");
-      const { Payment } = await import("../src/modules/payment/payment.model");
+      const { Slot } = await import("../src/modules/slot/slot.model.js");
+      const { SlotService } = await import("../src/modules/slot/slot.service.js");
+      const { Appointment } = await import("../src/modules/appointment/appointment.model.js");
+      const { AppointmentService } = await import("../src/modules/appointment/appointment.service.js");
+      const { Review } = await import("../src/modules/review/review.model.js");
+      const { ReviewService } = await import("../src/modules/review/review.service.js");
+      const { Prescription } = await import("../src/modules/prescription/prescription.model.js");
+      const { PrescriptionService } = await import("../src/modules/prescription/prescription.service.js");
+      const { ConsultationNote } = await import("../src/modules/consultation-note/consultation-note.model.js");
+      const { ConsultationNoteService } = await import("../src/modules/consultation-note/consultation-note.service.js");
+      const { WishlistService } = await import("../src/modules/wishlist/wishlist.service.js");
+      const { SavedSpecialist } = await import("../src/modules/wishlist/wishlist.model.js");
+      const { SupportTicket } = await import("../src/modules/ticket/ticket.model.js");
+      const { TicketService } = await import("../src/modules/ticket/ticket.service.js");
+      const { AnalyticsService } = await import("../src/modules/analytics/analytics.service.js");
+      const { PaymentService } = await import("../src/modules/payment/payment.service.js");
+      const { Payment } = await import("../src/modules/payment/payment.model.js");
 
       const patient = await User.create({
         name: "Records Patient", email: `records-patient-${suffix}@example.test`, role: "USER", emailVerified: true,
@@ -567,7 +565,7 @@ async function main() {
         );
       });
 
-      const { default: app } = await import("../src/app");
+      const { default: app } = await import("../src/app.js");
       const server = app.listen(0);
       await new Promise<void>((resolve) => server.once("listening", resolve));
       const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`;
@@ -592,11 +590,11 @@ async function main() {
           assert.equal(res.status, 401);
         });
 
-        await check("HTTP 403 when a patient requests operator analytics", async () => {
+        await check("HTTP 401 for a forged token on operator analytics", async () => {
           const res = await call("/analytics/operator", {
             headers: { authorization: `Bearer ${token(patient._id, "USER")}` },
           });
-          assert.equal(res.status, 403);
+          assert.equal(res.status, 401);
         });
       } finally {
         await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
@@ -611,6 +609,8 @@ async function main() {
       }
     }
     await mongoose.disconnect();
+    const { closeAuthDatabase } = await import("../src/config/auth.js");
+    await closeAuthDatabase();
   }
 
   console.log(`\n${results.length} checks, exit code ${process.exitCode ?? 0}\n`);

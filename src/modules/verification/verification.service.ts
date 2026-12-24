@@ -1,12 +1,12 @@
 import type { Types } from "mongoose";
 
-import { AppError } from "../../errors/app-error";
-import { buildMeta, parsePagination } from "../../shared/pagination";
-import { NotificationService } from "../notification/notification.service";
-import { Operator } from "../operator/operator.model";
-import { OperatorService } from "../operator/operator.service";
-import { VerificationRequest } from "./verification.model";
-import type { ReviewVerificationInput, SubmitVerificationInput, VerificationQueryInput } from "./verification.schema";
+import { AppError } from "../../errors/app-error.js";
+import { buildMeta, parsePagination } from "../../shared/pagination.js";
+import { NotificationService } from "../notification/notification.service.js";
+import { Operator } from "../operator/operator.model.js";
+import { OperatorService } from "../operator/operator.service.js";
+import { VerificationRequest } from "./verification.model.js";
+import type { ReviewVerificationInput, SubmitVerificationInput, VerificationQueryInput } from "./verification.schema.js";
 
 const submit = async (userId: Types.ObjectId, payload: SubmitVerificationInput) => {
   const operator = await OperatorService.requireForUser(userId);

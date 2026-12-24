@@ -1,6 +1,6 @@
 import mongoose, { Schema } from "mongoose";
 
-import type { ISlot } from "./slot.interface";
+import type { ISlot } from "./slot.interface.js";
 
 const slotSchema = new Schema<ISlot>(
   {

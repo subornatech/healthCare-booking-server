@@ -1,8 +1,8 @@
-import type { AuthContext } from "../../middlewares/auth";
-import { asyncHandler } from "../../shared/async-handler";
-import { sendSuccess } from "../../shared/api-response";
-import type { AppointmentQueryInput, QueueQueryInput } from "./appointment.schema";
-import { AppointmentService } from "./appointment.service";
+import type { AuthContext } from "../../middlewares/auth.js";
+import { asyncHandler } from "../../shared/async-handler.js";
+import { sendSuccess } from "../../shared/api-response.js";
+import type { AppointmentQueryInput, QueueQueryInput } from "./appointment.schema.js";
+import { AppointmentService } from "./appointment.service.js";
 
 const create = asyncHandler(async (req, res) => {
   sendSuccess(res, await AppointmentService.create(req.auth as AuthContext, req.body), { status: 201 });

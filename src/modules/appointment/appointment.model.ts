@@ -1,6 +1,6 @@
 import mongoose, { Schema } from "mongoose";
 
-import type { IAppointment } from "./appointment.interface";
+import type { IAppointment } from "./appointment.interface.js";
 
 const appointmentSchema = new Schema<IAppointment>(
   {

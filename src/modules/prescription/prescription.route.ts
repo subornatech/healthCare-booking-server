@@ -1,9 +1,9 @@
 import { Router } from "express";
 
-import { requireAuth } from "../../middlewares/auth";
-import { validate } from "../../middlewares/validate";
-import { PrescriptionController } from "./prescription.controller";
-import { issuePrescriptionSchema } from "./prescription.schema";
+import { requireAuth } from "../../middlewares/auth.js";
+import { validate } from "../../middlewares/validate.js";
+import { PrescriptionController } from "./prescription.controller.js";
+import { issuePrescriptionSchema } from "./prescription.schema.js";
 
 const router = Router();
 

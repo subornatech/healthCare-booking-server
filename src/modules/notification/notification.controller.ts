@@ -1,8 +1,8 @@
-import { userIdOf } from "../../middlewares/auth";
-import { asyncHandler } from "../../shared/async-handler";
-import { sendSuccess } from "../../shared/api-response";
-import type { NotificationQueryInput } from "./notification.schema";
-import { NotificationService } from "./notification.service";
+import { userIdOf } from "../../middlewares/auth.js";
+import { asyncHandler } from "../../shared/async-handler.js";
+import { sendSuccess } from "../../shared/api-response.js";
+import type { NotificationQueryInput } from "./notification.schema.js";
+import { NotificationService } from "./notification.service.js";
 
 const listMine = asyncHandler(async (req, res) => {
   const { items, meta } = await NotificationService.listMine(userIdOf(req), req.query as NotificationQueryInput);

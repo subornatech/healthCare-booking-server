@@ -1,15 +1,15 @@
 import { randomBytes } from "node:crypto";
 import type { Types } from "mongoose";
 
-import type { AuthContext } from "../../middlewares/auth";
-import env from "../../config/env";
-import { AppError } from "../../errors/app-error";
-import { buildMeta, parsePagination } from "../../shared/pagination";
-import { AppointmentService } from "../appointment/appointment.service";
-import { Appointment } from "../appointment/appointment.model";
-import { User } from "../user/user.model";
-import { Payment } from "./payment.model";
-import type { PaymentCallbackInput, PaymentQueryInput } from "./payment.schema";
+import type { AuthContext } from "../../middlewares/auth.js";
+import env from "../../config/env.js";
+import { AppError } from "../../errors/app-error.js";
+import { buildMeta, parsePagination } from "../../shared/pagination.js";
+import { AppointmentService } from "../appointment/appointment.service.js";
+import { Appointment } from "../appointment/appointment.model.js";
+import { User } from "../user/user.model.js";
+import { Payment } from "./payment.model.js";
+import type { PaymentCallbackInput, PaymentQueryInput } from "./payment.schema.js";
 
 const GATEWAY = "sslcommerz";
 const callbackUrl = (path: string) => `${env.PUBLIC_API_URL}/api/v1/payments/callback/${path}`;

@@ -1,9 +1,9 @@
-import type { AuthContext } from "../../middlewares/auth";
-import { AppError } from "../../errors/app-error";
-import { buildMeta, parsePagination } from "../../shared/pagination";
-import { Operator } from "../operator/operator.model";
-import { SavedSpecialist } from "./wishlist.model";
-import type { WishlistQueryInput } from "./wishlist.schema";
+import type { AuthContext } from "../../middlewares/auth.js";
+import { AppError } from "../../errors/app-error.js";
+import { buildMeta, parsePagination } from "../../shared/pagination.js";
+import { Operator } from "../operator/operator.model.js";
+import { SavedSpecialist } from "./wishlist.model.js";
+import type { WishlistQueryInput } from "./wishlist.schema.js";
 
 const add = async (actor: AuthContext, operatorId: string) => {
   const operator = await Operator.findById(operatorId).select("_id isVerified isActive").lean();

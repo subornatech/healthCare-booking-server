@@ -1,6 +1,6 @@
 import mongoose, { Schema } from "mongoose";
 
-import type { ISavedSpecialist } from "./wishlist.interface";
+import type { ISavedSpecialist } from "./wishlist.interface.js";
 
 const wishlistSchema = new Schema<ISavedSpecialist>(
   {

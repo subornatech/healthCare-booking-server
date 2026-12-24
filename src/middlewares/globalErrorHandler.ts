@@ -16,10 +16,10 @@
 
 import type { NextFunction, Request, Response } from "express";
 import { ZodError } from "zod";
-import { AppError, type ErrorDetail } from "../errors/app-error";
-import { getRequestId } from "./request-id";
-import { logger } from "../shared/logger";
-import { sendError } from "../shared/api-response";
+import { AppError, type ErrorDetail } from "../errors/app-error.js";
+import { getRequestId } from "./request-id.js";
+import { logger } from "../shared/logger.js";
+import { sendError } from "../shared/api-response.js";
 
 const log = logger.child("http");
 

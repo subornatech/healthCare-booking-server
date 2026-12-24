@@ -1,7 +1,7 @@
-import { asyncHandler } from "../../shared/async-handler";
-import { sendSuccess } from "../../shared/api-response";
-import { userIdOf } from "../../middlewares/auth";
-import { UserService } from "./user.service";
+import { asyncHandler } from "../../shared/async-handler.js";
+import { sendSuccess } from "../../shared/api-response.js";
+import { userIdOf } from "../../middlewares/auth.js";
+import { UserService } from "./user.service.js";
 
 const getMe = asyncHandler(async (req, res) => {
   sendSuccess(res, await UserService.getMe(userIdOf(req)));

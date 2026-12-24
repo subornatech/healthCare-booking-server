@@ -1,9 +1,9 @@
 import { Router } from "express";
 
-import { requireAuth } from "../../middlewares/auth";
-import { validate } from "../../middlewares/validate";
-import { NotificationController } from "./notification.controller";
-import { notificationQuerySchema } from "./notification.schema";
+import { requireAuth } from "../../middlewares/auth.js";
+import { validate } from "../../middlewares/validate.js";
+import { NotificationController } from "./notification.controller.js";
+import { notificationQuerySchema } from "./notification.schema.js";
 
 const router = Router();
 

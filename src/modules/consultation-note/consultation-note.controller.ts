@@ -1,7 +1,7 @@
-import type { AuthContext } from "../../middlewares/auth";
-import { asyncHandler } from "../../shared/async-handler";
-import { sendSuccess } from "../../shared/api-response";
-import { ConsultationNoteService } from "./consultation-note.service";
+import type { AuthContext } from "../../middlewares/auth.js";
+import { asyncHandler } from "../../shared/async-handler.js";
+import { sendSuccess } from "../../shared/api-response.js";
+import { ConsultationNoteService } from "./consultation-note.service.js";
 
 const create = asyncHandler(async (req, res) => {
   sendSuccess(

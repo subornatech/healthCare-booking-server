@@ -1,9 +1,9 @@
 import { Router } from "express";
 
-import { requireAuth, requireRole } from "../../middlewares/auth";
-import { validate } from "../../middlewares/validate";
-import { PaymentController } from "./payment.controller";
-import { initiatePaymentSchema, paymentCallbackSchema, paymentQuerySchema } from "./payment.schema";
+import { requireAuth, requireRole } from "../../middlewares/auth.js";
+import { validate } from "../../middlewares/validate.js";
+import { PaymentController } from "./payment.controller.js";
+import { initiatePaymentSchema, paymentCallbackSchema, paymentQuerySchema } from "./payment.schema.js";
 
 const router = Router();
 

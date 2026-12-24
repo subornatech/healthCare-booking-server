@@ -1,6 +1,6 @@
 import mongoose, { Schema } from "mongoose";
 
-import type { IUser, Role } from "./user.interface";
+import type { IUser, Role } from "./user.interface.js";
 
 const ROLES: Role[] = ["USER", "OPERATOR", "ADMIN"];
 

@@ -1,8 +1,8 @@
-import type { AuthContext } from "../../middlewares/auth";
-import { asyncHandler } from "../../shared/async-handler";
-import { sendSuccess } from "../../shared/api-response";
-import type { SlotQueryInput } from "./slot.schema";
-import { SlotService } from "./slot.service";
+import type { AuthContext } from "../../middlewares/auth.js";
+import { asyncHandler } from "../../shared/async-handler.js";
+import { sendSuccess } from "../../shared/api-response.js";
+import type { SlotQueryInput } from "./slot.schema.js";
+import { SlotService } from "./slot.service.js";
 
 const list = asyncHandler(async (req, res) => {
   const { items, meta } = await SlotService.listPublic(req.query as SlotQueryInput);

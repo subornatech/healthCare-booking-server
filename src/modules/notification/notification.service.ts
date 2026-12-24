@@ -1,9 +1,9 @@
 import type { Types } from "mongoose";
 
-import { AppError } from "../../errors/app-error";
-import { buildMeta, parsePagination } from "../../shared/pagination";
-import type { CreateNotificationInput, NotificationQueryInput } from "./notification.schema";
-import { Notification } from "./notification.model";
+import { AppError } from "../../errors/app-error.js";
+import { buildMeta, parsePagination } from "../../shared/pagination.js";
+import type { CreateNotificationInput, NotificationQueryInput } from "./notification.schema.js";
+import { Notification } from "./notification.model.js";
 
 /** Called by other services; recipients are resolved server-side. */
 const create = async (payload: CreateNotificationInput) => Notification.create(payload);

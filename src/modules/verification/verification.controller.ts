@@ -1,8 +1,8 @@
-import { userIdOf } from "../../middlewares/auth";
-import { asyncHandler } from "../../shared/async-handler";
-import { sendSuccess } from "../../shared/api-response";
-import type { VerificationQueryInput } from "./verification.schema";
-import { VerificationService } from "./verification.service";
+import { userIdOf } from "../../middlewares/auth.js";
+import { asyncHandler } from "../../shared/async-handler.js";
+import { sendSuccess } from "../../shared/api-response.js";
+import type { VerificationQueryInput } from "./verification.schema.js";
+import { VerificationService } from "./verification.service.js";
 
 const submit = asyncHandler(async (req, res) => {
   sendSuccess(res, await VerificationService.submit(userIdOf(req), req.body), { status: 201 });

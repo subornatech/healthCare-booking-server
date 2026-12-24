@@ -1,8 +1,8 @@
-import type { AuthContext } from "../../middlewares/auth";
-import { asyncHandler } from "../../shared/async-handler";
-import { sendSuccess } from "../../shared/api-response";
-import type { WishlistQueryInput } from "./wishlist.schema";
-import { WishlistService } from "./wishlist.service";
+import type { AuthContext } from "../../middlewares/auth.js";
+import { asyncHandler } from "../../shared/async-handler.js";
+import { sendSuccess } from "../../shared/api-response.js";
+import type { WishlistQueryInput } from "./wishlist.schema.js";
+import { WishlistService } from "./wishlist.service.js";
 
 const add = asyncHandler(async (req, res) => {
   sendSuccess(res, await WishlistService.add(req.auth as AuthContext, String(req.params.operatorId)), { status: 201 });

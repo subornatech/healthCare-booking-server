@@ -1,6 +1,6 @@
 import mongoose, { Schema } from "mongoose";
 
-import type { IPayment } from "./payment.interface";
+import type { IPayment } from "./payment.interface.js";
 
 const paymentSchema = new Schema<IPayment>(
   {

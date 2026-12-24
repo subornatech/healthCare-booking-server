@@ -1,4 +1,4 @@
-import type { AuthContext } from "../middlewares/auth";
+import type { AuthContext } from "../middlewares/auth.js";
 
 declare global {
   namespace Express {

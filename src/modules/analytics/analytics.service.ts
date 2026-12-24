@@ -1,13 +1,13 @@
 import type { Types } from "mongoose";
 
-import type { AuthContext } from "../../middlewares/auth";
-import { Appointment } from "../appointment/appointment.model";
-import { OperatorService } from "../operator/operator.service";
-import { Payment } from "../payment/payment.model";
-import { Review } from "../review/review.model";
-import { User } from "../user/user.model";
-import type { AdminAnalytics, OperatorAnalytics } from "./analytics.interface";
-import type { AnalyticsQueryInput } from "./analytics.schema";
+import type { AuthContext } from "../../middlewares/auth.js";
+import { Appointment } from "../appointment/appointment.model.js";
+import { OperatorService } from "../operator/operator.service.js";
+import { Payment } from "../payment/payment.model.js";
+import { Review } from "../review/review.model.js";
+import { User } from "../user/user.model.js";
+import type { AdminAnalytics, OperatorAnalytics } from "./analytics.interface.js";
+import type { AnalyticsQueryInput } from "./analytics.schema.js";
 
 const ACTIVE = ["Confirmed", "InProgress", "Completed"] as const;
 

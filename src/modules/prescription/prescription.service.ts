@@ -1,10 +1,10 @@
-import type { AuthContext } from "../../middlewares/auth";
-import { AppError } from "../../errors/app-error";
-import { Appointment } from "../appointment/appointment.model";
-import { NotificationService } from "../notification/notification.service";
-import { OperatorService } from "../operator/operator.service";
-import { Prescription } from "./prescription.model";
-import type { IssuePrescriptionInput } from "./prescription.schema";
+import type { AuthContext } from "../../middlewares/auth.js";
+import { AppError } from "../../errors/app-error.js";
+import { Appointment } from "../appointment/appointment.model.js";
+import { NotificationService } from "../notification/notification.service.js";
+import { OperatorService } from "../operator/operator.service.js";
+import { Prescription } from "./prescription.model.js";
+import type { IssuePrescriptionInput } from "./prescription.schema.js";
 
 const issue = async (actor: AuthContext, appointmentId: string, payload: IssuePrescriptionInput) => {
   const operator = await OperatorService.requireForUser(actor.userId);

@@ -1,6 +1,6 @@
 import mongoose, { Schema } from "mongoose";
 
-import type { INotification } from "./notification.interface";
+import type { INotification } from "./notification.interface.js";
 
 const notificationSchema = new Schema<INotification>(
   {

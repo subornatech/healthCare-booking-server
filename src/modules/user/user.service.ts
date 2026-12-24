@@ -1,10 +1,10 @@
 import type { Types } from "mongoose";
 
-import { AppError } from "../../errors/app-error";
-import { buildMeta, parsePagination } from "../../shared/pagination";
-import type { IUser } from "./user.interface";
-import { User } from "./user.model";
-import type { CreateUserInput, UpdateProfileInput } from "./user.schema";
+import { AppError } from "../../errors/app-error.js";
+import { buildMeta, parsePagination } from "../../shared/pagination.js";
+import type { IUser } from "./user.interface.js";
+import { User } from "./user.model.js";
+import type { CreateUserInput, UpdateProfileInput } from "./user.schema.js";
 
 /** Roles are read from the database, not from a client payload. */
 async function requireUser(id: Types.ObjectId | string) {

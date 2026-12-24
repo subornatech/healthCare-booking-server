@@ -16,7 +16,7 @@
 
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import type { ZodType } from "zod";
-import { AppError } from "../errors/app-error";
+import { AppError } from "../errors/app-error.js";
 
 export type ValidationSource = "body" | "query" | "params";
 

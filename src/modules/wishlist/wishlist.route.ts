@@ -1,9 +1,9 @@
 import { Router } from "express";
 
-import { requireAuth, requireRole } from "../../middlewares/auth";
-import { validate } from "../../middlewares/validate";
-import { WishlistController } from "./wishlist.controller";
-import { wishlistQuerySchema } from "./wishlist.schema";
+import { requireAuth, requireRole } from "../../middlewares/auth.js";
+import { validate } from "../../middlewares/validate.js";
+import { WishlistController } from "./wishlist.controller.js";
+import { wishlistQuerySchema } from "./wishlist.schema.js";
 
 const router = Router();
 

@@ -1,10 +1,10 @@
-import type { AuthContext } from "../../middlewares/auth";
-import { AppError } from "../../errors/app-error";
-import { Appointment } from "../appointment/appointment.model";
-import { NotificationService } from "../notification/notification.service";
-import { OperatorService } from "../operator/operator.service";
-import { ConsultationNote } from "./consultation-note.model";
-import type { CreateNoteInput } from "./consultation-note.schema";
+import type { AuthContext } from "../../middlewares/auth.js";
+import { AppError } from "../../errors/app-error.js";
+import { Appointment } from "../appointment/appointment.model.js";
+import { NotificationService } from "../notification/notification.service.js";
+import { OperatorService } from "../operator/operator.service.js";
+import { ConsultationNote } from "./consultation-note.model.js";
+import type { CreateNoteInput } from "./consultation-note.schema.js";
 
 const create = async (actor: AuthContext, appointmentId: string, payload: CreateNoteInput) => {
   const operator = await OperatorService.requireForUser(actor.userId);

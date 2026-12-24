@@ -1,13 +1,13 @@
 import { Router } from "express";
 
-import { requireAuth, requireRole } from "../../middlewares/auth";
-import { validate } from "../../middlewares/validate";
-import { VerificationController } from "./verification.controller";
+import { requireAuth, requireRole } from "../../middlewares/auth.js";
+import { validate } from "../../middlewares/validate.js";
+import { VerificationController } from "./verification.controller.js";
 import {
   reviewVerificationSchema,
   submitVerificationSchema,
   verificationQuerySchema,
-} from "./verification.schema";
+} from "./verification.schema.js";
 
 const router = Router();
 

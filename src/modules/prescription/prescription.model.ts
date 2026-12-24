@@ -1,6 +1,6 @@
 import mongoose, { Schema } from "mongoose";
 
-import type { IPrescription } from "./prescription.interface";
+import type { IPrescription } from "./prescription.interface.js";
 
 const medicineSchema = new Schema(
   {

@@ -1,9 +1,9 @@
 import { Router } from "express";
 
-import { requireAuth, requireRole } from "../../middlewares/auth";
-import { validate } from "../../middlewares/validate";
-import { SlotController } from "./slot.controller";
-import { createSlotSchema, slotQuerySchema, updateSlotSchema } from "./slot.schema";
+import { requireAuth, requireRole } from "../../middlewares/auth.js";
+import { validate } from "../../middlewares/validate.js";
+import { SlotController } from "./slot.controller.js";
+import { createSlotSchema, slotQuerySchema, updateSlotSchema } from "./slot.schema.js";
 
 const router = Router();
 

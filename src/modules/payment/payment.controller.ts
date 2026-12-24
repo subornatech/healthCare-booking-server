@@ -1,8 +1,8 @@
-import type { AuthContext } from "../../middlewares/auth";
-import { asyncHandler } from "../../shared/async-handler";
-import { sendSuccess } from "../../shared/api-response";
-import type { PaymentQueryInput } from "./payment.schema";
-import { PaymentService } from "./payment.service";
+import type { AuthContext } from "../../middlewares/auth.js";
+import { asyncHandler } from "../../shared/async-handler.js";
+import { sendSuccess } from "../../shared/api-response.js";
+import type { PaymentQueryInput } from "./payment.schema.js";
+import { PaymentService } from "./payment.service.js";
 
 const initiate = asyncHandler(async (req, res) => {
   sendSuccess(res, await PaymentService.initiate(req.auth as AuthContext, req.body.appointmentId), {

@@ -7,7 +7,7 @@
  */
 
 import type { Request, Response } from "express";
-import { sendError } from "../shared/api-response";
+import { sendError } from "../shared/api-response.js";
 
 export function notFound(req: Request, res: Response): void {
   sendError(res, {

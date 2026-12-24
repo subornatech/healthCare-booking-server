@@ -1,17 +1,17 @@
 import type { Types, QueryFilter } from "mongoose";
 
-import type { AuthContext } from "../../middlewares/auth";
-import { AppError } from "../../errors/app-error";
-import { buildMeta, parsePagination } from "../../shared/pagination";
-import type { NotificationType } from "../notification/notification.interface";
-import { NotificationService } from "../notification/notification.service";
-import { Operator } from "../operator/operator.model";
-import { OperatorService } from "../operator/operator.service";
-import { Slot } from "../slot/slot.model";
-import { SlotService, dayStart } from "../slot/slot.service";
-import type { IAppointment } from "./appointment.interface";
-import { Appointment } from "./appointment.model";
-import type { AppointmentQueryInput, CreateAppointmentInput, QueueQueryInput } from "./appointment.schema";
+import type { AuthContext } from "../../middlewares/auth.js";
+import { AppError } from "../../errors/app-error.js";
+import { buildMeta, parsePagination } from "../../shared/pagination.js";
+import type { NotificationType } from "../notification/notification.interface.js";
+import { NotificationService } from "../notification/notification.service.js";
+import { Operator } from "../operator/operator.model.js";
+import { OperatorService } from "../operator/operator.service.js";
+import { Slot } from "../slot/slot.model.js";
+import { SlotService, dayStart } from "../slot/slot.service.js";
+import type { IAppointment } from "./appointment.interface.js";
+import { Appointment } from "./appointment.model.js";
+import type { AppointmentQueryInput, CreateAppointmentInput, QueueQueryInput } from "./appointment.schema.js";
 
 type AppointmentFilter = QueryFilter<IAppointment>;
 

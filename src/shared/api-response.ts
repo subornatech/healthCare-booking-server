@@ -11,7 +11,7 @@
  */
 
 import type { Response } from "express";
-import type { ErrorDetail } from "../errors/app-error";
+import type { ErrorDetail } from "../errors/app-error.js";
 
 export type ApiMeta = {
   page?: number;

@@ -1,8 +1,8 @@
 import { Router } from "express";
 
-import { requireAuth, requireRole } from "../../middlewares/auth";
-import { validate } from "../../middlewares/validate";
-import { AppointmentController } from "./appointment.controller";
+import { requireAuth, requireRole } from "../../middlewares/auth.js";
+import { validate } from "../../middlewares/validate.js";
+import { AppointmentController } from "./appointment.controller.js";
 import {
   appointmentQuerySchema,
   attendanceSchema,
@@ -10,7 +10,7 @@ import {
   createAppointmentSchema,
   queueQuerySchema,
   updateStatusSchema,
-} from "./appointment.schema";
+} from "./appointment.schema.js";
 
 const router = Router();
 

@@ -7,7 +7,7 @@
  * across every list endpoint.
  */
 
-import type { ApiMeta } from "./api-response";
+import type { ApiMeta } from "./api-response.js";
 
 export const DEFAULT_PAGE = 1;
 export const DEFAULT_LIMIT = 12;

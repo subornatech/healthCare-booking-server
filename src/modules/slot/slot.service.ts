@@ -1,13 +1,13 @@
 import { Types } from "mongoose";
 import type { QueryFilter } from "mongoose";
 
-import type { AuthContext } from "../../middlewares/auth";
-import { AppError } from "../../errors/app-error";
-import { buildMeta, parsePagination } from "../../shared/pagination";
-import { OperatorService } from "../operator/operator.service";
-import type { ISlot } from "./slot.interface";
-import { Slot } from "./slot.model";
-import type { CreateSlotInput, SlotQueryInput, UpdateSlotInput } from "./slot.schema";
+import type { AuthContext } from "../../middlewares/auth.js";
+import { AppError } from "../../errors/app-error.js";
+import { buildMeta, parsePagination } from "../../shared/pagination.js";
+import { OperatorService } from "../operator/operator.service.js";
+import type { ISlot } from "./slot.interface.js";
+import { Slot } from "./slot.model.js";
+import type { CreateSlotInput, SlotQueryInput, UpdateSlotInput } from "./slot.schema.js";
 
 type SlotFilter = QueryFilter<ISlot>;
 
