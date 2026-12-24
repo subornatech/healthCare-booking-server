@@ -1,6 +1,6 @@
 import mongoose, { Schema } from "mongoose";
 
-import type { ISupportTicket } from "./ticket.interface";
+import type { ISupportTicket } from "./ticket.interface.js";
 
 const ticketSchema = new Schema<ISupportTicket>(
   {
@@ -8,6 +8,7 @@ const ticketSchema = new Schema<ISupportTicket>(
     email: { type: String, required: true, lowercase: true, trim: true },
     subject: { type: String, required: true, trim: true },
     message: { type: String, required: true },
+    reference: { type: String, trim: true, unique: true, sparse: true },
     status: { type: String, enum: ["Open", "Answered", "Closed"], default: "Open" },
     handledBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
     response: { type: String, default: "" },

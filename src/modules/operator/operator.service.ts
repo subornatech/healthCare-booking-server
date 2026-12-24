@@ -1,11 +1,11 @@
 import { Types, type QueryFilter } from "mongoose";
 
-import { AppError } from "../../errors/app-error";
-import { buildMeta, buildSort, parsePagination } from "../../shared/pagination";
-import { Department } from "../department/department.model";
-import type { IOperator, VerificationStatus } from "./operator.interface";
-import { Operator } from "./operator.model";
-import type { CreateOperatorInput, SearchOperatorsInput, UpdateOperatorInput } from "./operator.schema";
+import { AppError } from "../../errors/app-error.js";
+import { buildMeta, buildSort, parsePagination } from "../../shared/pagination.js";
+import { Department } from "../department/department.model.js";
+import type { IOperator, VerificationStatus } from "./operator.interface.js";
+import { Operator } from "./operator.model.js";
+import type { CreateOperatorInput, SearchOperatorsInput, UpdateOperatorInput } from "./operator.schema.js";
 
 const SORTABLE = ["consultationFee", "ratingAverage", "experience", "name", "createdAt"] as const;
 const EDITABLE_FIELDS = [
@@ -20,6 +20,7 @@ const searchOperators = async (query: SearchOperatorsInput) => {
   const pagination = parsePagination(query);
   const filter: OperatorFilter = { isVerified: true, isActive: true };
 
+  if (query.operatorType) filter.operatorType = query.operatorType;
   if (query.department) filter.department = new Types.ObjectId(query.department);
   if (query.minFee !== undefined || query.maxFee !== undefined) {
     filter.consultationFee = {
@@ -120,7 +121,7 @@ const updateMine = async (userId: Types.ObjectId, payload: UpdateOperatorInput) 
 };
 
 const getFeatured = async () =>
-  Operator.find({ isVerified: true, isActive: true })
+  Operator.find({ isVerified: true, isActive: true, operatorType: "Doctor" })
     .sort({ ratingAverage: -1, ratingCount: -1 })
     .limit(6)
     .lean();

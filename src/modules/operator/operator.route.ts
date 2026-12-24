@@ -1,15 +1,15 @@
 import express from "express";
 
-import { requireAuth, requireRole } from "../../middlewares/auth";
-import { validate } from "../../middlewares/validate";
-import { OperatorController } from "./operator.controller";
+import { requireAuth, requireRole } from "../../middlewares/auth.js";
+import { validate } from "../../middlewares/validate.js";
+import { OperatorController } from "./operator.controller.js";
 import {
   createOperatorSchema,
   searchOperatorsSchema,
   setActiveSchema,
   updateOperatorSchema,
   verificationQueueSchema,
-} from "./operator.schema";
+} from "./operator.schema.js";
 
 const router = express.Router();
 

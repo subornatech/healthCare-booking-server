@@ -1,6 +1,6 @@
-import { asyncHandler } from "../../shared/async-handler";
-import { sendSuccess } from "../../shared/api-response";
-import { DepartmentService } from "./department.service";
+import { asyncHandler } from "../../shared/async-handler.js";
+import { sendSuccess } from "../../shared/api-response.js";
+import { DepartmentService } from "./department.service.js";
 
 const list = asyncHandler(async (req, res) => {
   sendSuccess(res, await DepartmentService.list(req.query.active !== "false"));

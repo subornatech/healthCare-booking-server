@@ -1,8 +1,8 @@
-import { userIdOf } from "../../middlewares/auth";
-import { asyncHandler } from "../../shared/async-handler";
-import { sendSuccess } from "../../shared/api-response";
-import type { SearchOperatorsInput, VerificationQueueInput } from "./operator.schema";
-import { OperatorService } from "./operator.service";
+import { userIdOf } from "../../middlewares/auth.js";
+import { asyncHandler } from "../../shared/async-handler.js";
+import { sendSuccess } from "../../shared/api-response.js";
+import type { SearchOperatorsInput, VerificationQueueInput } from "./operator.schema.js";
+import { OperatorService } from "./operator.service.js";
 
 /** Existing public list endpoint — now filtered, sorted and paginated. */
 const getAllOperators = asyncHandler(async (req, res) => {

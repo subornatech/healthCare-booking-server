@@ -1,8 +1,8 @@
-import { userIdOf } from "../../middlewares/auth";
-import { asyncHandler } from "../../shared/async-handler";
-import { sendSuccess } from "../../shared/api-response";
-import type { TicketQueryInput } from "./ticket.schema";
-import { TicketService } from "./ticket.service";
+import { userIdOf } from "../../middlewares/auth.js";
+import { asyncHandler } from "../../shared/async-handler.js";
+import { sendSuccess } from "../../shared/api-response.js";
+import type { TicketQueryInput } from "./ticket.schema.js";
+import { TicketService } from "./ticket.service.js";
 
 const create = asyncHandler(async (req, res) => {
   sendSuccess(res, await TicketService.create(req.body), { status: 201 });

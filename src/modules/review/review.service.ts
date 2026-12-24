@@ -1,12 +1,12 @@
-import type { AuthContext } from "../../middlewares/auth";
-import { AppError } from "../../errors/app-error";
-import { buildMeta, parsePagination } from "../../shared/pagination";
-import { Appointment } from "../appointment/appointment.model";
-import { NotificationService } from "../notification/notification.service";
-import { Operator } from "../operator/operator.model";
-import { OperatorService } from "../operator/operator.service";
-import { Review } from "./review.model";
-import type { CreateReviewInput, ReviewQueryInput } from "./review.schema";
+import type { AuthContext } from "../../middlewares/auth.js";
+import { AppError } from "../../errors/app-error.js";
+import { buildMeta, parsePagination } from "../../shared/pagination.js";
+import { Appointment } from "../appointment/appointment.model.js";
+import { NotificationService } from "../notification/notification.service.js";
+import { Operator } from "../operator/operator.model.js";
+import { OperatorService } from "../operator/operator.service.js";
+import { Review } from "./review.model.js";
+import type { CreateReviewInput, ReviewQueryInput } from "./review.schema.js";
 
 const create = async (actor: AuthContext, payload: CreateReviewInput) => {
   const appointment = await Appointment.findById(payload.appointmentId);
@@ -59,4 +59,13 @@ const list = async (query: ReviewQueryInput) => {
 
 const mine = async (actor: AuthContext) => Review.find({ patient: actor.userId }).sort({ createdAt: -1 }).lean();
 
-export const ReviewService = { create, list, mine };
+/** Public homepage slider: recent, high-rated reviews that include a comment. */
+const featured = async (limit = 6) =>
+  Review.find({ rating: { $gte: 4 }, comment: { $ne: "" } })
+    .populate("patient", "name image")
+    .populate("operator", "name specialization profileImage operatorType")
+    .sort({ createdAt: -1, _id: 1 })
+    .limit(limit)
+    .lean();
+
+export const ReviewService = { create, list, mine, featured };

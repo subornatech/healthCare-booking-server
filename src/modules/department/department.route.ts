@@ -1,9 +1,9 @@
 import { Router } from "express";
 
-import { requireAuth, requireRole } from "../../middlewares/auth";
-import { validate } from "../../middlewares/validate";
-import { DepartmentController } from "./department.controller";
-import { createDepartmentSchema, setActiveDepartmentSchema, updateDepartmentSchema } from "./department.schema";
+import { requireAuth, requireRole } from "../../middlewares/auth.js";
+import { validate } from "../../middlewares/validate.js";
+import { DepartmentController } from "./department.controller.js";
+import { createDepartmentSchema, setActiveDepartmentSchema, updateDepartmentSchema } from "./department.schema.js";
 
 const router = Router();
 

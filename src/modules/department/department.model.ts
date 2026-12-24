@@ -1,6 +1,6 @@
 import mongoose, { Schema } from "mongoose";
 
-import type { IDepartment } from "./department.interface";
+import type { IDepartment } from "./department.interface.js";
 
 const departmentSchema = new Schema<IDepartment>(
   {

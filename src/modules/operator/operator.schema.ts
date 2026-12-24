@@ -70,6 +70,7 @@ export const updateOperatorSchema = z
 /** Challenge 4 — compound filters with server-side pagination and sorting. */
 export const searchOperatorsSchema = z
   .object({
+    operatorType: z.enum(["Doctor", "Clinic"]).optional(),
     department: objectId.optional(),
     minFee: z.coerce.number().min(0).optional(),
     maxFee: z.coerce.number().min(0).optional(),

@@ -1,5 +1,5 @@
 import mongoose, { Schema } from "mongoose";
-import { IOperator, OperatorType, type VerificationStatus } from "./operator.interface";
+import { IOperator, OperatorType, type VerificationStatus } from "./operator.interface.js";
 
 
 const operatorSchema = new  Schema<IOperator>(

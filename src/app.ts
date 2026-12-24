@@ -4,12 +4,13 @@ import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
 import mongoose from "mongoose";
 
-import router from "./routes";
-import env, { allowedOrigins } from "./config/env";
-import { requestId } from "./middlewares/request-id";
-import { notFound } from "./middlewares/not-found";
-import globalErrorHandler from "./middlewares/globalErrorHandler";
-import { logger } from "./shared/logger";
+import router from "./routes/index.js";
+import { authHandler } from "./config/auth.js";
+import env, { allowedOrigins } from "./config/env.js";
+import { requestId } from "./middlewares/request-id.js";
+import { notFound } from "./middlewares/not-found.js";
+import globalErrorHandler from "./middlewares/globalErrorHandler.js";
+import { logger } from "./shared/logger.js";
 
 const log = logger.child("app");
 
@@ -49,7 +50,13 @@ app.use(
   }),
 );
 
+// ── Auth authority (before body parsing: Better Auth reads raw bodies) ─
+app.use("/api/auth", authHandler);
+
 // ── Body parsing ─────────────────────────────────────────────────────
+// Profile image uploads arrive as base64 data URLs — allow a larger body for
+// that route only; every other endpoint keeps the strict 100kb limit.
+app.use("/api/v1/uploads", express.json({ limit: "8mb" }));
 app.use(express.json({ limit: "100kb" }));
 app.use(express.urlencoded({ extended: true, limit: "100kb" }));
 

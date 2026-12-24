@@ -57,6 +57,10 @@ const envSchema = z.object({
   // ── Phase 7: Gemini ──────────────────────────────────────────────
   GEMINI_API_KEY: z.string().min(1).optional(),
 
+  // ── Controlled admin provisioning (server-side only) ───────────
+  ADMIN_EMAIL: z.string().min(1).optional(),
+  ADMIN_PASSWORD: z.string().min(1).optional(),
+
   // ── Integrations ─────────────────────────────────────────────────
   IMGBB_API_KEY: z.string().min(1).optional(),
 });

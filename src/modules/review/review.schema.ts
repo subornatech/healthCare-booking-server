@@ -16,5 +16,12 @@ export const reviewQuerySchema = z
   })
   .strict();
 
+export const featuredReviewQuerySchema = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(12).optional(),
+  })
+  .strict();
+
 export type CreateReviewInput = z.infer<typeof createReviewSchema>;
 export type ReviewQueryInput = z.infer<typeof reviewQuerySchema>;
+export type FeaturedReviewQueryInput = z.infer<typeof featuredReviewQuerySchema>;

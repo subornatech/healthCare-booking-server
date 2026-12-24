@@ -1,11 +1,19 @@
+import { randomBytes } from "node:crypto";
 import type { Types } from "mongoose";
 
-import { AppError } from "../../errors/app-error";
-import { buildMeta, parsePagination } from "../../shared/pagination";
-import { SupportTicket } from "./ticket.model";
-import type { CreateTicketInput, TicketQueryInput, UpdateTicketInput } from "./ticket.schema";
+import { AppError } from "../../errors/app-error.js";
+import { buildMeta, parsePagination } from "../../shared/pagination.js";
+import { SupportTicket } from "./ticket.model.js";
+import type { CreateTicketInput, TicketQueryInput, UpdateTicketInput } from "./ticket.schema.js";
 
-const create = async (payload: CreateTicketInput) => SupportTicket.create({ ...payload, status: "Open" });
+/** Generate a short, readable reference for the contact form confirmation. */
+function generateReference(): string {
+  const day = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  return `CS-${day}-${randomBytes(3).toString("hex").toUpperCase()}`;
+}
+
+const create = async (payload: CreateTicketInput) =>
+  SupportTicket.create({ ...payload, status: "Open", reference: generateReference() });
 
 const list = async (query: TicketQueryInput) => {
   const pagination = parsePagination(query);

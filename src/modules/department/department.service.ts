@@ -1,10 +1,30 @@
-import { AppError } from "../../errors/app-error";
-import { Department } from "./department.model";
-import type { CreateDepartmentInput, UpdateDepartmentInput } from "./department.schema";
+import { AppError } from "../../errors/app-error.js";
+import { Operator } from "../operator/operator.model.js";
+import { Department } from "./department.model.js";
+import type { CreateDepartmentInput, UpdateDepartmentInput } from "./department.schema.js";
 
 const list = async (onlyActive = true) => {
   const filter = onlyActive ? { isActive: true } : {};
-  return Department.find(filter).sort({ displayOrder: 1, name: 1 }).lean();
+  const [departments, counts] = await Promise.all([
+    Department.find(filter).sort({ displayOrder: 1, name: 1 }).lean(),
+    Operator.aggregate<{ _id: unknown; doctorCount: number }>([
+      {
+        $match: {
+          isVerified: true,
+          isActive: true,
+          operatorType: "Doctor",
+          department: { $ne: null },
+        },
+      },
+      { $group: { _id: "$department", doctorCount: { $sum: 1 } } },
+    ]),
+  ]);
+
+  const countByDepartment = new Map(counts.map((row) => [String(row._id), row.doctorCount]));
+  return departments.map((department) => ({
+    ...department,
+    doctorCount: countByDepartment.get(String(department._id)) ?? 0,
+  }));
 };
 
 const getById = async (id: string) => {

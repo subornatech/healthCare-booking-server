@@ -1,6 +1,6 @@
 import mongoose, { Schema } from "mongoose";
 
-import type { IReview } from "./review.interface";
+import type { IReview } from "./review.interface.js";
 
 const reviewSchema = new Schema<IReview>(
   {
