@@ -25,5 +25,6 @@ const paymentSchema = new Schema<IPayment>(
 
 paymentSchema.index({ patient: 1, createdAt: -1 });
 paymentSchema.index({ status: 1, createdAt: -1 });
+paymentSchema.index({ gateway: 1, createdAt: -1 });
 
 export const Payment = mongoose.models.Payment || mongoose.model<IPayment>("Payment", paymentSchema);

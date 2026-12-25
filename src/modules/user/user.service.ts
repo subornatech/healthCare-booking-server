@@ -1,10 +1,12 @@
 import type { Types } from "mongoose";
 
 import { AppError } from "../../errors/app-error.js";
-import { buildMeta, parsePagination } from "../../shared/pagination.js";
+import { buildMeta, buildSort, parsePagination } from "../../shared/pagination.js";
 import type { IUser } from "./user.interface.js";
 import { User } from "./user.model.js";
-import type { CreateUserInput, UpdateProfileInput } from "./user.schema.js";
+import type { CreateUserInput, ListUsersQueryInput, UpdateProfileInput } from "./user.schema.js";
+
+const SORTABLE = ["createdAt", "name", "email", "role"] as const;
 
 /** Roles are read from the database, not from a client payload. */
 async function requireUser(id: Types.ObjectId | string) {
@@ -33,11 +35,18 @@ const createUser = async (payload: CreateUserInput) => {
   return User.create({ ...payload, emailVerified: payload.emailVerified ?? false });
 };
 
-const listUsers = async (query: { page?: unknown; limit?: unknown; role?: unknown }) => {
+const listUsers = async (query: ListUsersQueryInput) => {
   const pagination = parsePagination(query);
-  const filter = query.role ? { role: String(query.role) } : {};
+  const filter: Record<string, unknown> = {};
+  if (query.role) filter.role = query.role;
+  if (query.search) {
+    const regex = new RegExp(query.search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    filter.$or = [{ name: regex }, { email: regex }];
+  }
+  const sort = buildSort(query.sortBy, query.sortOrder, SORTABLE, "createdAt");
+  if (!query.sortOrder && !query.sortBy) sort.createdAt = -1;
   const [items, total] = await Promise.all([
-    User.find(filter).sort({ createdAt: -1, _id: 1 }).skip(pagination.skip).limit(pagination.limit).lean(),
+    User.find(filter).sort(sort).skip(pagination.skip).limit(pagination.limit).lean(),
     User.countDocuments(filter),
   ]);
   return { items, meta: buildMeta(total, pagination) };

@@ -1,6 +1,7 @@
 import { asyncHandler } from "../../shared/async-handler.js";
 import { sendSuccess } from "../../shared/api-response.js";
 import { userIdOf } from "../../middlewares/auth.js";
+import type { ListUsersQueryInput } from "./user.schema.js";
 import { UserService } from "./user.service.js";
 
 const getMe = asyncHandler(async (req, res) => {
@@ -18,7 +19,7 @@ const createUser = asyncHandler(async (req, res) => {
 });
 
 const listUsers = asyncHandler(async (req, res) => {
-  const { items, meta } = await UserService.listUsers(req.query);
+  const { items, meta } = await UserService.listUsers(req.query as ListUsersQueryInput);
   sendSuccess(res, items, { meta });
 });
 

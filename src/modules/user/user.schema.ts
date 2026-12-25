@@ -30,6 +30,18 @@ export const setRoleSchema = z
   .object({ role: z.enum(["USER", "OPERATOR", "ADMIN"]) })
   .strict();
 
+export const listUsersQuerySchema = z
+  .object({
+    role: z.enum(["USER", "OPERATOR", "ADMIN"]).optional(),
+    search: z.string().trim().max(120).optional(),
+    sortBy: z.enum(["createdAt", "name", "email", "role"]).optional(),
+    sortOrder: z.enum(["asc", "desc"]).optional(),
+    page: z.coerce.number().int().min(1).optional(),
+    limit: z.coerce.number().int().min(1).max(50).optional(),
+  })
+  .strict();
+
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 export type CreateUserInput = z.infer<typeof createUserSchema>;
 export type SetRoleInput = z.infer<typeof setRoleSchema>;
+export type ListUsersQueryInput = z.infer<typeof listUsersQuerySchema>;

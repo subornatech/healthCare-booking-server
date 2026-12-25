@@ -1,0 +1,23 @@
+import type { Types } from "mongoose";
+
+export type AuditAction =
+  | "VERIFICATION_APPROVED"
+  | "VERIFICATION_REJECTED"
+  | "VERIFICATION_RESET"
+  | "OPERATOR_SUSPENDED"
+  | "OPERATOR_REACTIVATED"
+  | "USER_ROLE_CHANGED";
+
+export type AuditTargetType = "OPERATOR" | "USER";
+
+export interface IAuditLog {
+  /** Admin who performed the action — always injected from the session. */
+  actor: Types.ObjectId;
+  action: AuditAction;
+  targetType: AuditTargetType;
+  targetId: Types.ObjectId;
+  summary: string;
+  metadata?: Record<string, unknown>;
+  createdAt?: Date;
+  updatedAt?: Date;
+}

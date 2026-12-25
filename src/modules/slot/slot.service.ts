@@ -4,6 +4,7 @@ import type { QueryFilter } from "mongoose";
 import type { AuthContext } from "../../middlewares/auth.js";
 import { AppError } from "../../errors/app-error.js";
 import { buildMeta, parsePagination } from "../../shared/pagination.js";
+import { Appointment } from "../appointment/appointment.model.js";
 import { OperatorService } from "../operator/operator.service.js";
 import type { ISlot } from "./slot.interface.js";
 import { Slot } from "./slot.model.js";
@@ -14,6 +15,14 @@ type SlotFilter = QueryFilter<ISlot>;
 /** Normalise a date to UTC midnight so all day comparisons are consistent. */
 export function dayStart(value: Date): Date {
   return new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate()));
+}
+
+function isPastDay(date: Date): boolean {
+  return date.getTime() < dayStart(new Date()).getTime();
+}
+
+function isDuplicateKey(error: unknown): boolean {
+  return (error as { code?: number } | null)?.code === 11000;
 }
 
 function overlaps(operator: Types.ObjectId, date: Date, start: string, end: string, exceptId?: Types.ObjectId) {
@@ -29,17 +38,29 @@ function overlaps(operator: Types.ObjectId, date: Date, start: string, end: stri
 const create = async (actor: AuthContext, payload: CreateSlotInput) => {
   const operator = await OperatorService.requireForUser(actor.userId);
   const date = dayStart(payload.date);
+  if (isPastDay(date)) {
+    throw AppError.unprocessable("SLOT_IN_PAST", "Choose today or a future date for a new slot.");
+  }
   if (await overlaps(operator._id as Types.ObjectId, date, payload.startTime, payload.endTime)) {
     throw AppError.conflict("SLOT_CONFLICT", "A slot already overlaps that time.", [
       { path: "startTime", message: "Overlaps an existing slot" },
     ]);
   }
-  return Slot.create({
-    ...payload,
-    date,
-    operator: operator._id,
-    status: "Available",
-  });
+  try {
+    return await Slot.create({
+      ...payload,
+      date,
+      operator: operator._id,
+      status: "Available",
+    });
+  } catch (error) {
+    if (isDuplicateKey(error)) {
+      throw AppError.conflict("SLOT_CONFLICT", "A slot already exists at that start time.", [
+        { path: "startTime", message: "Duplicate slot" },
+      ]);
+    }
+    throw error;
+  }
 };
 
 const update = async (actor: AuthContext, id: string, payload: UpdateSlotInput) => {
@@ -49,11 +70,23 @@ const update = async (actor: AuthContext, id: string, payload: UpdateSlotInput) 
   if (String(slot.operator) !== String(operator._id)) {
     throw AppError.forbidden("You can only edit your own slots.");
   }
-  if (slot.status === "Booked" && (payload.date || payload.startTime || payload.endTime)) {
-    throw AppError.conflict("SLOT_BOOKED", "A booked slot cannot be rescheduled.");
+  const wantsReschedule = Boolean(payload.date || payload.startTime || payload.endTime);
+  const hasActiveBooking =
+    slot.status === "Booked" ||
+    Boolean(
+      await Appointment.exists({
+        slot: slot._id,
+        status: { $in: ["Pending", "Confirmed", "InProgress"] },
+      }),
+    );
+  if (hasActiveBooking && wantsReschedule) {
+    throw AppError.conflict("SLOT_BOOKED", "A slot with an active booking cannot be rescheduled.");
   }
 
   const date = payload.date ? dayStart(payload.date) : slot.date;
+  if (payload.date && isPastDay(date)) {
+    throw AppError.unprocessable("SLOT_IN_PAST", "Choose today or a future date for a slot.");
+  }
   const start = payload.startTime ?? slot.startTime;
   const end = payload.endTime ?? slot.endTime;
   if (end <= start) throw AppError.unprocessable("INVALID_TIME_RANGE", "End time must be after start time.");
@@ -62,7 +95,14 @@ const update = async (actor: AuthContext, id: string, payload: UpdateSlotInput) 
   }
 
   Object.assign(slot, { ...payload, date });
-  await slot.save();
+  try {
+    await slot.save();
+  } catch (error) {
+    if (isDuplicateKey(error)) {
+      throw AppError.conflict("SLOT_CONFLICT", "A slot already exists at that start time.");
+    }
+    throw error;
+  }
   return slot;
 };
 
@@ -73,8 +113,12 @@ const remove = async (actor: AuthContext, id: string) => {
   if (String(slot.operator) !== String(operator._id)) {
     throw AppError.forbidden("You can only remove your own slots.");
   }
-  if (slot.status === "Booked") {
-    throw AppError.conflict("SLOT_BOOKED", "A booked slot cannot be removed.");
+  const activeBooking = await Appointment.exists({
+    slot: slot._id,
+    status: { $in: ["Pending", "Confirmed", "InProgress"] },
+  });
+  if (slot.status === "Booked" || activeBooking) {
+    throw AppError.conflict("SLOT_BOOKED", "A slot with an active booking cannot be removed.");
   }
   await slot.deleteOne();
   return { id };
@@ -99,9 +143,97 @@ const listPublic = async (query: SlotQueryInput) => {
   return { items, meta: buildMeta(total, pagination) };
 };
 
+/**
+ * Operator slot list enriched with the active booking (if any) so the
+ * schedule UI can show status + booked patient count without extra calls.
+ */
 const listMine = async (actor: AuthContext) => {
   const operator = await OperatorService.requireForUser(actor.userId);
-  return Slot.find({ operator: operator._id }).sort({ date: 1, startTime: 1 }).lean();
+  const items = await Slot.aggregate([
+    { $match: { operator: operator._id } },
+    { $sort: { date: 1, startTime: 1, _id: 1 } },
+    {
+      $lookup: {
+        from: "appointments",
+        let: { slotId: "$_id" },
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $and: [
+                  { $eq: ["$slot", "$$slotId"] },
+                  { $ne: ["$status", "Cancelled"] },
+                ],
+              },
+            },
+          },
+          { $sort: { createdAt: -1 } },
+          { $limit: 1 },
+          {
+            $project: {
+              _id: 1,
+              status: 1,
+              paymentStatus: 1,
+              patient: 1,
+              symptoms: 1,
+            },
+          },
+        ],
+        as: "activeBookings",
+      },
+    },
+    {
+      $lookup: {
+        from: "user",
+        localField: "activeBookings.patient",
+        foreignField: "_id",
+        as: "patients",
+      },
+    },
+    {
+      $project: {
+        _id: 1,
+        operator: 1,
+        date: 1,
+        startTime: 1,
+        endTime: 1,
+        consultationFee: 1,
+        mode: 1,
+        status: 1,
+        createdAt: 1,
+        updatedAt: 1,
+        booking: {
+          $let: {
+            vars: {
+              appointment: { $arrayElemAt: ["$activeBookings", 0] },
+              patient: { $arrayElemAt: ["$patients", 0] },
+            },
+            in: {
+              $cond: [
+                { $ifNull: ["$$appointment", false] },
+                {
+                  appointmentId: "$$appointment._id",
+                  status: "$$appointment.status",
+                  paymentStatus: "$$appointment.paymentStatus",
+                  symptoms: "$$appointment.symptoms",
+                  patient: {
+                    _id: "$$patient._id",
+                    name: "$$patient.name",
+                    email: "$$patient.email",
+                    phone: "$$patient.phone",
+                    image: "$$patient.image",
+                  },
+                },
+                null,
+              ],
+            },
+          },
+        },
+        bookedPatientCount: { $cond: [{ $gt: [{ $size: "$activeBookings" }, 0] }, 1, 0] },
+      },
+    },
+  ]);
+  return items;
 };
 
 const getById = async (id: string) => {

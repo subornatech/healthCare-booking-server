@@ -20,10 +20,21 @@ export const paymentCallbackSchema = z
 
 export const paymentQuerySchema = z
   .object({
+    status: z.enum(["Initiated", "Paid", "Failed", "Cancelled", "Refunded"]).optional(),
+    /** Gateway/provider id (e.g. sslcommerz). `provider` is accepted as an alias. */
+    gateway: z.string().trim().max(40).optional(),
+    provider: z.string().trim().max(40).optional(),
+    from: z.coerce.date().optional(),
+    to: z.coerce.date().optional(),
+    search: z.string().trim().max(120).optional(),
     page: z.coerce.number().int().min(1).optional(),
     limit: z.coerce.number().int().min(1).max(50).optional(),
   })
-  .strict();
+  .strict()
+  .refine((q) => !q.from || !q.to || q.from <= q.to, {
+    message: "from cannot be after to",
+    path: ["from"],
+  });
 
 export type PaymentCallbackInput = z.infer<typeof paymentCallbackSchema>;
 export type PaymentQueryInput = z.infer<typeof paymentQuerySchema>;

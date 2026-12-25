@@ -1,4 +1,4 @@
-import type { Types, QueryFilter } from "mongoose";
+import type { PipelineStage, QueryFilter, Types } from "mongoose";
 
 import type { AuthContext } from "../../middlewares/auth.js";
 import { AppError } from "../../errors/app-error.js";
@@ -7,11 +7,17 @@ import type { NotificationType } from "../notification/notification.interface.js
 import { NotificationService } from "../notification/notification.service.js";
 import { Operator } from "../operator/operator.model.js";
 import { OperatorService } from "../operator/operator.service.js";
+import { Payment } from "../payment/payment.model.js";
 import { Slot } from "../slot/slot.model.js";
 import { SlotService, dayStart } from "../slot/slot.service.js";
 import type { IAppointment } from "./appointment.interface.js";
 import { Appointment } from "./appointment.model.js";
-import type { AppointmentQueryInput, CreateAppointmentInput, QueueQueryInput } from "./appointment.schema.js";
+import type {
+  AppointmentQueryInput,
+  CreateAppointmentInput,
+  OperatorPatientsQueryInput,
+  QueueQueryInput,
+} from "./appointment.schema.js";
 
 type AppointmentFilter = QueryFilter<IAppointment>;
 
@@ -44,6 +50,11 @@ const create = async (actor: AuthContext, payload: CreateAppointmentInput) => {
     throw AppError.conflict("SLOT_CONFLICT", "That slot has already been booked.", [
       { path: "slotId", message: "No longer available" },
     ]);
+  }
+
+  const host = await Operator.findById(slot.operator).select("isActive").lean();
+  if (host && host.isActive === false) {
+    throw AppError.conflict("OPERATOR_SUSPENDED", "This specialist is not accepting appointments right now.");
   }
 
   const claimed = await SlotService.claim(slot._id);
@@ -86,7 +97,8 @@ const create = async (actor: AuthContext, payload: CreateAppointmentInput) => {
 const getById = async (actor: AuthContext, id: string) => {
   const appointment = await Appointment.findById(id)
     .populate("patient", "name email image phone")
-    .populate("operator", "name specialization operatorType city profileImage")
+    .populate("operator", "name specialization operatorType city profileImage clinicName")
+    .populate("slot", "startTime endTime mode status")
     .lean();
   if (!appointment) throw AppError.notFound("Appointment not found.", "APPOINTMENT_NOT_FOUND");
 
@@ -103,10 +115,16 @@ const listMine = async (actor: AuthContext, query: AppointmentQueryInput) => {
   const pagination = parsePagination(query);
   const filter: AppointmentFilter = { patient: actor.userId };
   if (query.status) filter.status = query.status;
+  if (query.from || query.to) {
+    filter.date = {
+      ...(query.from ? { $gte: dayStart(query.from) } : {}),
+      ...(query.to ? { $lte: dayStart(query.to) } : {}),
+    };
+  }
 
   const [items, total] = await Promise.all([
     Appointment.find(filter)
-      .populate("operator", "name specialization operatorType city profileImage")
+      .populate("operator", "name specialization operatorType city profileImage clinicName")
       .sort({ date: -1, startTime: -1, _id: 1 })
       .skip(pagination.skip)
       .limit(pagination.limit)
@@ -128,9 +146,115 @@ const operatorQueue = async (actor: AuthContext, query: QueueQueryInput) => {
     status: { $ne: "Cancelled" },
   })
     .populate("patient", "name email image phone")
-    .populate("slot", "startTime endTime mode")
+    .populate("slot", "startTime endTime mode status")
     .sort({ startTime: 1, _id: 1 })
     .lean();
+};
+
+/**
+ * Patients who have booked with the authenticated operator, with visit counts
+ * and the symptom logs the patient submitted for this operator only.
+ * Least privilege: no other operator's records are ever exposed.
+ */
+const listOperatorPatients = async (actor: AuthContext, query: OperatorPatientsQueryInput) => {
+  const operator = await OperatorService.requireForUser(actor.userId);
+  const pagination = parsePagination(query);
+  const search = query.search?.trim();
+
+  const pipeline: PipelineStage[] = [
+    { $match: { operator: operator._id } },
+    { $sort: { date: -1, startTime: -1, _id: 1 } },
+    {
+      $group: {
+        _id: "$patient",
+        totalAppointments: { $sum: 1 },
+        completedAppointments: {
+          $sum: { $cond: [{ $eq: ["$status", "Completed"] }, 1, 0] },
+        },
+        cancelledAppointments: {
+          $sum: { $cond: [{ $eq: ["$status", "Cancelled"] }, 1, 0] },
+        },
+        lastAppointment: {
+          $first: {
+            appointmentId: "$_id",
+            date: "$date",
+            startTime: "$startTime",
+            endTime: "$endTime",
+            status: "$status",
+            mode: "$mode",
+          },
+        },
+        symptomLogs: {
+          $push: {
+            $cond: [
+              { $and: [{ $ne: ["$symptoms", ""] }, { $ne: ["$symptoms", null] }] },
+              {
+                appointmentId: "$_id",
+                date: "$date",
+                status: "$status",
+                symptoms: "$symptoms",
+              },
+              "$$REMOVE",
+            ],
+          },
+        },
+      },
+    },
+    {
+      $lookup: {
+        from: "user",
+        localField: "_id",
+        foreignField: "_id",
+        as: "patient",
+      },
+    },
+    { $unwind: { path: "$patient", preserveNullAndEmptyArrays: true } },
+  ];
+
+  if (search) {
+    const regex = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    pipeline.push({
+      $match: {
+        $or: [
+          { "patient.name": regex },
+          { "patient.email": regex },
+          { "patient.phone": regex },
+        ],
+      },
+    });
+  }
+
+  pipeline.push({
+    $project: {
+      _id: 0,
+      patient: {
+        _id: "$patient._id",
+        name: "$patient.name",
+        email: "$patient.email",
+        phone: "$patient.phone",
+        image: "$patient.image",
+      },
+      totalAppointments: 1,
+      completedAppointments: 1,
+      cancelledAppointments: 1,
+      lastAppointment: 1,
+      symptomLogs: { $slice: ["$symptomLogs", 5] },
+    },
+  });
+  pipeline.push({ $sort: { "lastAppointment.date": -1, "patient.name": 1 } });
+  pipeline.push({
+    $facet: {
+      items: [{ $skip: pagination.skip }, { $limit: pagination.limit }],
+      total: [{ $count: "count" }],
+    },
+  });
+
+  const [result] = await Appointment.aggregate<{
+    items: unknown[];
+    total: Array<{ count: number }>;
+  }>(pipeline);
+  const total = result?.total[0]?.count ?? 0;
+  return { items: result?.items ?? [], meta: buildMeta(total, pagination) };
 };
 
 const cancel = async (actor: AuthContext, id: string, reason?: string) => {
@@ -146,6 +270,26 @@ const cancel = async (actor: AuthContext, id: string, reason?: string) => {
   appointment.status = "Cancelled";
   appointment.cancelledAt = new Date();
   appointment.cancelReason = reason ?? "";
+
+  // Payment lifecycle on cancellation: a verified payment is marked refunded;
+  // an unfinished gateway session is cancelled so it can no longer be paid.
+  const payment = await Payment.findOne({ appointment: appointment._id });
+  if (payment) {
+    if (payment.status === "Paid") {
+      payment.status = "Refunded";
+      payment.failureReason = "Appointment cancelled by patient";
+      await payment.save();
+      appointment.paymentStatus = "Refunded";
+    } else if (payment.status === "Initiated") {
+      payment.status = "Cancelled";
+      payment.failureReason = "Appointment cancelled by patient";
+      await payment.save();
+      appointment.paymentStatus = "Cancelled";
+    }
+  } else if (appointment.paymentStatus === "Paid") {
+    appointment.paymentStatus = "Refunded";
+  }
+
   await appointment.save();
   await SlotService.release(appointment.slot);
   await notify(
@@ -242,6 +386,7 @@ export const AppointmentService = {
   getById,
   listMine,
   operatorQueue,
+  listOperatorPatients,
   cancel,
   markAttendance,
   updateStatus,

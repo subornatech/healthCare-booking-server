@@ -1,5 +1,6 @@
 import { Router } from "express";
 
+import { AdminRoutes } from "../modules/admin/admin.route.js";
 import { AnalyticsRoutes } from "../modules/analytics/analytics.route.js";
 import { AppointmentRoutes } from "../modules/appointment/appointment.route.js";
 import { ConsultationNoteRoutes } from "../modules/consultation-note/consultation-note.route.js";
@@ -21,6 +22,7 @@ const router = Router();
 
 /** Every module is registered here — add new modules beside the existing ones. */
 const moduleRoutes = [
+  { path: "/admin", route: AdminRoutes },
   { path: "/analytics", route: AnalyticsRoutes },
   { path: "/appointments", route: AppointmentRoutes },
   { path: "/departments", route: DepartmentRoutes },

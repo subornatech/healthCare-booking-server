@@ -1,7 +1,11 @@
 import type { AuthContext } from "../../middlewares/auth.js";
 import { asyncHandler } from "../../shared/async-handler.js";
 import { sendSuccess } from "../../shared/api-response.js";
-import type { AppointmentQueryInput, QueueQueryInput } from "./appointment.schema.js";
+import type {
+  AppointmentQueryInput,
+  OperatorPatientsQueryInput,
+  QueueQueryInput,
+} from "./appointment.schema.js";
 import { AppointmentService } from "./appointment.service.js";
 
 const create = asyncHandler(async (req, res) => {
@@ -15,6 +19,14 @@ const mine = asyncHandler(async (req, res) => {
 
 const queue = asyncHandler(async (req, res) => {
   sendSuccess(res, await AppointmentService.operatorQueue(req.auth as AuthContext, req.query as QueueQueryInput));
+});
+
+const patients = asyncHandler(async (req, res) => {
+  const { items, meta } = await AppointmentService.listOperatorPatients(
+    req.auth as AuthContext,
+    req.query as OperatorPatientsQueryInput,
+  );
+  sendSuccess(res, items, { meta });
 });
 
 const getById = asyncHandler(async (req, res) => {
@@ -33,4 +45,4 @@ const status = asyncHandler(async (req, res) => {
   sendSuccess(res, await AppointmentService.updateStatus(req.auth as AuthContext, String(req.params.id), req.body.status));
 });
 
-export const AppointmentController = { create, mine, queue, getById, cancel, attendance, status };
+export const AppointmentController = { create, mine, queue, patients, getById, cancel, attendance, status };

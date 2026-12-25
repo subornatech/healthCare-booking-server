@@ -33,6 +33,7 @@ const appointmentSchema = new Schema<IAppointment>(
 
 appointmentSchema.index({ operator: 1, date: 1, startTime: 1, status: 1 });
 appointmentSchema.index({ operator: 1, date: 1 });
+appointmentSchema.index({ operator: 1, patient: 1, date: -1 });
 appointmentSchema.index({ patient: 1, status: 1, date: -1 });
 appointmentSchema.index({ status: 1, date: 1 });
 

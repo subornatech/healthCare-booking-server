@@ -189,30 +189,81 @@ const markFailure = async (payload: PaymentCallbackInput, outcome: "Failed" | "C
   return payment;
 };
 
+function buildPaymentFilter(query: PaymentQueryInput): Record<string, unknown> {
+  const filter: Record<string, unknown> = {};
+  if (query.status) filter.status = query.status;
+  const gateway = query.gateway ?? query.provider;
+  if (gateway) filter.gateway = gateway;
+  if (query.from || query.to) {
+    filter.createdAt = {
+      ...(query.from ? { $gte: query.from } : {}),
+      ...(query.to ? { $lte: query.to } : {}),
+    };
+  }
+  if (query.search) {
+    const regex = new RegExp(query.search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    filter.$or = [{ transactionId: regex }, { bookingReference: regex }];
+  }
+  return filter;
+}
+
+/** Populate the doctor/appointment context used by history tables and receipts. */
+const PAYMENT_POPULATE = [
+  { path: "patient", select: "name email phone image" },
+  {
+    path: "appointment",
+    select: "date startTime endTime status mode consultationFee paymentStatus operator",
+    populate: {
+      path: "operator",
+      select: "name specialization operatorType clinicName city profileImage registrationNumber",
+    },
+  },
+];
+
+// `gatewayResponse` can hold gateway session keys/validation ids — never return it.
 const listMine = async (actor: AuthContext, query: PaymentQueryInput) => {
   const pagination = parsePagination(query);
-  const filter = { patient: actor.userId };
+  const filter = { ...buildPaymentFilter(query), patient: actor.userId };
   const [items, total] = await Promise.all([
-    Payment.find(filter).sort({ createdAt: -1, _id: 1 }).skip(pagination.skip).limit(pagination.limit).lean(),
+    Payment.find(filter)
+      .select("-gatewayResponse")
+      .populate(PAYMENT_POPULATE)
+      .sort({ createdAt: -1, _id: 1 })
+      .skip(pagination.skip)
+      .limit(pagination.limit)
+      .lean(),
     Payment.countDocuments(filter),
   ]);
   return { items, meta: buildMeta(total, pagination) };
 };
 
 const receipt = async (actor: AuthContext, id: string) => {
-  const payment = await Payment.findById(id).populate("appointment", "date startTime endTime status").lean();
-  if (!payment) throw AppError.notFound("Payment not found.", "PAYMENT_NOT_FOUND");
-  if (String(payment.patient) !== String(actor.userId) && actor.role !== "ADMIN") {
+  const raw = await Payment.findById(id).select("patient").lean();
+  if (!raw) throw AppError.notFound("Payment not found.", "PAYMENT_NOT_FOUND");
+  if (String(raw.patient) !== String(actor.userId) && actor.role !== "ADMIN") {
     throw AppError.forbidden("You cannot view this receipt.");
   }
+  const payment = await Payment.findById(id)
+    .select("-gatewayResponse")
+    .populate(PAYMENT_POPULATE)
+    .lean();
+  if (!payment) throw AppError.notFound("Payment not found.", "PAYMENT_NOT_FOUND");
   return payment;
 };
 
+/** Admin transaction audit — all gateway records, filterable, no gateway secrets. */
 const listAll = async (query: PaymentQueryInput) => {
   const pagination = parsePagination(query);
+  const filter = buildPaymentFilter(query);
   const [items, total] = await Promise.all([
-    Payment.find().sort({ createdAt: -1, _id: 1 }).skip(pagination.skip).limit(pagination.limit).lean(),
-    Payment.countDocuments(),
+    Payment.find(filter)
+      .select("-gatewayResponse")
+      .populate(PAYMENT_POPULATE)
+      .sort({ createdAt: -1, _id: 1 })
+      .skip(pagination.skip)
+      .limit(pagination.limit)
+      .lean(),
+    Payment.countDocuments(filter),
   ]);
   return { items, meta: buildMeta(total, pagination) };
 };
