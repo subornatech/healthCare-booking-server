@@ -13,6 +13,7 @@ const userSchema = new Schema<IUser>(
     role: { type: String, enum: ROLES, default: "USER", index: true },
     bio: { type: String, default: "" },
     phone: { type: String, default: "", trim: true },
+    address: { type: String, default: "", trim: true },
   },
   { timestamps: true, collection: "user" },
 );

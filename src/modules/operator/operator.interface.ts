@@ -21,6 +21,7 @@ export interface IOperator {
 
   // Doctor fields
   specialization?: string;
+  qualification?: string;
   experience?: number;
   consultationFee?: number;
 

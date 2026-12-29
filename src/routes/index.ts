@@ -1,5 +1,8 @@
 import { Router } from "express";
 
+import { validate } from "../middlewares/validate.js";
+import { OperatorController } from "../modules/operator/operator.controller.js";
+import { searchOperatorsSchema } from "../modules/operator/operator.schema.js";
 import { AdminRoutes } from "../modules/admin/admin.route.js";
 import { AnalyticsRoutes } from "../modules/analytics/analytics.route.js";
 import { AppointmentRoutes } from "../modules/appointment/appointment.route.js";
@@ -20,12 +23,19 @@ import { WishlistRoutes } from "../modules/wishlist/wishlist.route.js";
 
 const router = Router();
 
+/** Thin `/doctors` alias reusing the existing Operator module (no duplicate models/services). */
+const doctorRoutes = Router();
+doctorRoutes.get("/", validate(searchOperatorsSchema, "query"), OperatorController.getDoctors);
+doctorRoutes.get("/featured", OperatorController.getFeatured);
+doctorRoutes.get("/:id", OperatorController.getOperatorById);
+
 /** Every module is registered here — add new modules beside the existing ones. */
 const moduleRoutes = [
   { path: "/admin", route: AdminRoutes },
   { path: "/analytics", route: AnalyticsRoutes },
   { path: "/appointments", route: AppointmentRoutes },
   { path: "/departments", route: DepartmentRoutes },
+  { path: "/doctors", route: doctorRoutes },
   { path: "/notes", route: ConsultationNoteRoutes },
   { path: "/notifications", route: NotificationRoutes },
   { path: "/operators", route: OperatorRoutes },

@@ -53,4 +53,19 @@ const update = async (id: string, payload: UpdateDepartmentInput) => {
 
 const setActive = async (id: string, isActive: boolean) => update(id, { isActive } as UpdateDepartmentInput);
 
-export const DepartmentService = { list, getById, create, update, setActive };
+/** Safe delete: refuses to remove a department that still has assigned operators. */
+const remove = async (id: string) => {
+  const department = await Department.findById(id);
+  if (!department) throw AppError.notFound("Department not found.", "DEPARTMENT_NOT_FOUND");
+  const inUse = await Operator.exists({ department: department._id });
+  if (inUse) {
+    throw AppError.conflict(
+      "DEPARTMENT_IN_USE",
+      "Cannot delete a department with assigned doctors or clinics. Deactivate it instead.",
+    );
+  }
+  await department.deleteOne();
+  return { id };
+};
+
+export const DepartmentService = { list, getById, create, update, setActive, remove };

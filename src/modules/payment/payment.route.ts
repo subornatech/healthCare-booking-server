@@ -7,14 +7,22 @@ import { initiatePaymentSchema, paymentCallbackSchema, paymentQuerySchema } from
 
 const router = Router();
 
-// Gateway callbacks are public but the gateway status is always re-verified.
+// Gateway callbacks are public but status is always re-verified server-to-server.
 router.post("/callback/success", validate(paymentCallbackSchema), PaymentController.success);
 router.post("/callback/fail", validate(paymentCallbackSchema), PaymentController.fail);
 router.post("/callback/cancel", validate(paymentCallbackSchema), PaymentController.cancel);
+router.post("/callback/ipn", validate(paymentCallbackSchema), PaymentController.ipn);
+
+// Alias paths (`/api/payments/{success,fail,cancel,ipn}` & `/api/v1/payments/{...}`)
+router.post("/success", validate(paymentCallbackSchema), PaymentController.success);
+router.post("/fail", validate(paymentCallbackSchema), PaymentController.fail);
+router.post("/cancel", validate(paymentCallbackSchema), PaymentController.cancel);
+router.post("/ipn", validate(paymentCallbackSchema), PaymentController.ipn);
 
 router.use(requireAuth);
 router.post("/initiate", requireRole("USER"), validate(initiatePaymentSchema), PaymentController.initiate);
 router.get("/mine", requireRole("USER"), validate(paymentQuerySchema, "query"), PaymentController.mine);
+router.get("/by-transaction/:tranId", PaymentController.byTransaction);
 router.get("/admin/all", requireRole("ADMIN"), validate(paymentQuerySchema, "query"), PaymentController.all);
 router.get("/:id/receipt", PaymentController.receipt);
 

@@ -10,6 +10,15 @@ const getAllOperators = asyncHandler(async (req, res) => {
   sendSuccess(res, items, { meta });
 });
 
+/** Public doctor catalogue — always scoped to verified, active Doctors. */
+const getDoctors = asyncHandler(async (req, res) => {
+  const { items, meta } = await OperatorService.searchOperators({
+    ...(req.query as SearchOperatorsInput),
+    operatorType: "Doctor",
+  });
+  sendSuccess(res, items, { meta });
+});
+
 /** Existing create endpoint — identity now comes from the session. */
 const createOperator = asyncHandler(async (req, res) => {
   sendSuccess(res, await OperatorService.createOperator(userIdOf(req), req.body), { status: 201 });
@@ -44,6 +53,7 @@ const setActive = asyncHandler(async (req, res) => {
 
 export const OperatorController = {
   getAllOperators,
+  getDoctors,
   createOperator,
   getOperatorById,
   getMine,

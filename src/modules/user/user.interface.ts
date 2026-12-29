@@ -11,6 +11,7 @@ export interface IUser {
   role: Role;
   bio?: string;
   phone?: string;
+  address?: string;
   createdAt?: Date;
   updatedAt?: Date;
 }

@@ -17,7 +17,7 @@ async function requireUser(id: Types.ObjectId | string) {
 
 const getMe = async (userId: Types.ObjectId) => requireUser(userId);
 
-const PROFILE_FIELDS = ["name", "bio", "phone", "image"] as const;
+const PROFILE_FIELDS = ["name", "bio", "phone", "address", "image"] as const;
 
 const updateProfile = async (userId: Types.ObjectId, payload: UpdateProfileInput) => {
   const user = await requireUser(userId);

@@ -74,6 +74,12 @@ department: {
       },
    },
 
+   qualification: {
+    type: String,
+    trim: true,
+    default: "",
+   },
+
   
 
    experience:{

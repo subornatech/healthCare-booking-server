@@ -10,10 +10,14 @@ import type { CreateOperatorInput, SearchOperatorsInput, UpdateOperatorInput } f
 const SORTABLE = ["consultationFee", "ratingAverage", "experience", "name", "createdAt"] as const;
 const EDITABLE_FIELDS = [
   "name", "phone", "profileImage", "bio", "address", "city", "country", "department",
-  "specialization", "experience", "consultationFee", "clinicName", "services", "modes",
+  "specialization", "qualification", "experience", "consultationFee", "clinicName", "services", "modes",
   "openHours", "closeHours",
 ] as const;
 type OperatorFilter = QueryFilter<IOperator>;
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 /** Public catalogue: only verified, active operators are discoverable. */
 const searchOperators = async (query: SearchOperatorsInput) => {
@@ -28,14 +32,24 @@ const searchOperators = async (query: SearchOperatorsInput) => {
       ...(query.maxFee !== undefined ? { $lte: query.maxFee } : {}),
     };
   }
-  if (query.city) filter.city = new RegExp(`^${query.city.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
-  if (query.search) filter.$text = { $search: query.search };
+  if (query.minRating !== undefined) filter.ratingAverage = { $gte: query.minRating };
+  if (query.city) filter.city = new RegExp(`^${escapeRegex(query.city.trim())}$`, "i");
+  if (query.search) {
+    const pattern = new RegExp(escapeRegex(query.search.trim()), "i");
+    filter.$or = [
+      { name: pattern },
+      { specialization: pattern },
+      { qualification: pattern },
+      { bio: pattern },
+    ];
+  }
   if (query.mode) filter.modes = query.mode;
 
   const sort = buildSort(query.sortBy, query.sortOrder, SORTABLE, "ratingAverage");
   const [items, total] = await Promise.all([
     Operator.find(filter)
       .select("-verificationDocument -rejectionReason")
+      .populate("department", "name slug")
       .sort(sort)
       .skip(pagination.skip)
       .limit(pagination.limit)
@@ -84,8 +98,12 @@ const createOperator = async (userId: Types.ObjectId, payload: CreateOperatorInp
 };
 
 const getOperatorById = async (id: string) => {
+  if (!Types.ObjectId.isValid(id)) {
+    throw AppError.notFound("Operator not found.", "OPERATOR_NOT_FOUND");
+  }
   const operator = await Operator.findById(id)
     .select("-verificationDocument -rejectionReason")
+    .populate("department", "name slug")
     .lean();
   if (!operator) throw AppError.notFound("Operator not found.", "OPERATOR_NOT_FOUND");
   return operator;
@@ -122,6 +140,8 @@ const updateMine = async (userId: Types.ObjectId, payload: UpdateOperatorInput) 
 
 const getFeatured = async () =>
   Operator.find({ isVerified: true, isActive: true, operatorType: "Doctor" })
+    .select("-verificationDocument -rejectionReason")
+    .populate("department", "name slug")
     .sort({ ratingAverage: -1, ratingCount: -1 })
     .limit(6)
     .lean();

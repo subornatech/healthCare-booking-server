@@ -22,4 +22,10 @@ const setActive = asyncHandler(async (req, res) => {
   sendSuccess(res, await DepartmentService.setActive(String(req.params.id), req.body.isActive));
 });
 
-export const DepartmentController = { list, getById, create, update, setActive };
+const remove = asyncHandler(async (req, res) => {
+  sendSuccess(res, await DepartmentService.remove(String(req.params.id)), {
+    message: "Department deleted.",
+  });
+});
+
+export const DepartmentController = { list, getById, create, update, setActive, remove };

@@ -14,7 +14,8 @@
     "seed:admin": "tsx scripts/provision-admin.ts",
     "verify:modules": "tsx scripts/verify-modules.ts",
     "verify:auth": "tsx scripts/verify-auth.ts",
-    "verify": "npm run verify:auth && npm run verify:modules"
+    "verify:dashboard": "tsx scripts/verify-dashboard.ts",
+    "verify": "npm run verify:auth && npm run verify:modules && npm run verify:dashboard"
   },
   "keywords": [
     "caresync",

@@ -251,6 +251,21 @@ const receipt = async (actor: AuthContext, id: string) => {
   return payment;
 };
 
+/** Fetch a single payment record by transactionId — strictly owner or ADMIN. */
+const getByTransactionId = async (actor: AuthContext, transactionId: string) => {
+  const raw = await Payment.findOne({ transactionId }).select("patient").lean();
+  if (!raw) throw AppError.notFound("Payment not found.", "PAYMENT_NOT_FOUND");
+  if (String(raw.patient) !== String(actor.userId) && actor.role !== "ADMIN") {
+    throw AppError.forbidden("You cannot view this transaction.");
+  }
+  const payment = await Payment.findOne({ transactionId })
+    .select("-gatewayResponse")
+    .populate(PAYMENT_POPULATE)
+    .lean();
+  if (!payment) throw AppError.notFound("Payment not found.", "PAYMENT_NOT_FOUND");
+  return payment;
+};
+
 /** Admin transaction audit — all gateway records, filterable, no gateway secrets. */
 const listAll = async (query: PaymentQueryInput) => {
   const pagination = parsePagination(query);
@@ -268,4 +283,4 @@ const listAll = async (query: PaymentQueryInput) => {
   return { items, meta: buildMeta(total, pagination) };
 };
 
-export const PaymentService = { initiate, verify, markFailure, listMine, receipt, listAll };
+export const PaymentService = { initiate, verify, markFailure, listMine, receipt, getByTransactionId, listAll };

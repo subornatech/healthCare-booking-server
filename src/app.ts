@@ -5,6 +5,7 @@ import { rateLimit } from "express-rate-limit";
 import mongoose from "mongoose";
 
 import router from "./routes/index.js";
+import { PaymentRoutes } from "./modules/payment/payment.route.js";
 import { authHandler } from "./config/auth.js";
 import env, { allowedOrigins } from "./config/env.js";
 import { requestId } from "./middlewares/request-id.js";
@@ -55,8 +56,9 @@ app.use("/api/auth", authHandler);
 
 // ── Body parsing ─────────────────────────────────────────────────────
 // Profile image uploads arrive as base64 data URLs — allow a larger body for
-// that route only; every other endpoint keeps the strict 100kb limit.
+// those routes only; every other endpoint keeps the strict 100kb limit.
 app.use("/api/v1/uploads", express.json({ limit: "8mb" }));
+app.use("/api/v1/users/me/avatar", express.json({ limit: "8mb" }));
 app.use(express.json({ limit: "100kb" }));
 app.use(express.urlencoded({ extended: true, limit: "100kb" }));
 
@@ -114,6 +116,9 @@ app.get("/api/health", (_req: Request, res: Response) => {
   });
 });
 
+// Alias `/api/payments/*` so SSLCommerz callbacks work at both `/api/payments/*`
+// and `/api/v1/payments/callback/*`.
+app.use("/api/payments", PaymentRoutes);
 app.use("/api/v1", router);
 
 // ── 404, then the error boundary (both must be last) ─────────────────

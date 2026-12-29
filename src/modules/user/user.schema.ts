@@ -9,6 +9,7 @@ export const updateProfileSchema = z
     name: z.string().min(2).max(80).optional(),
     bio: z.string().max(1000).optional(),
     phone: z.string().max(30).optional(),
+    address: z.string().max(300).optional(),
     image: z.string().url().optional(),
   })
   .strict();
