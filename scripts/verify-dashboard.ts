@@ -115,20 +115,25 @@ async function main() {
   }
 
   async function account(name: string, email: string, password: string, role: string) {
+    // Public sign-up always creates a patient (`role` is not client input);
+    // fixture roles are assigned directly in the database.
     const registered = await raw("/api/auth/sign-up/email", {
       method: "POST",
-      body: { name, email, password, role },
+      body: { name, email, password },
     });
     const session = await raw("/api/auth/get-session", { cookie: registered.cookie });
     const tokenRes = await raw("/api/auth/token", { cookie: registered.cookie });
     const user = session.json?.user ?? {};
     if (user.id) userIds.push(String(user.id));
+    if (user.id && role && role !== "USER") {
+      await User.updateOne({ _id: user.id }, { $set: { role } });
+    }
     return {
       cookie: registered.cookie,
       token: tokenRes.json?.token ?? "",
       id: String(user.id ?? ""),
       email,
-      role: String(user.role ?? role),
+      role,
     };
   }
 
@@ -190,6 +195,7 @@ async function main() {
   let department!: { _id: unknown; name: string };
   let op1!: { _id: unknown };
   let op2!: { _id: unknown };
+  const createdOperatorIds: unknown[] = [];
 
   try {
     // ── Actors ────────────────────────────────────────────────────────
@@ -674,6 +680,266 @@ async function main() {
       assert.ok(hit, "USER_ROLE_CHANGED audit entry not found");
     });
 
+    // ── Admin-managed operator accounts ───────────────────────────────
+    console.log("\n[admin-operators] admin-only creation + lifecycle");
+
+    const managedEmail = `dash-managed-${suffix}@example.test`;
+    const managedPhone = `+8803${suffix.slice(-9)}`;
+    let managedOperatorId = "";
+    let managedUserId = "";
+    let managedTempPassword = "";
+
+    await check("Public registration cannot self-assign ADMIN or OPERATOR", async () => {
+      const email = `dash-signup-${suffix}@example.test`;
+      const registered = await raw("/api/auth/sign-up/email", {
+        method: "POST",
+        body: { name: "Dash Escalation Attempt", email, password: "PatientX1", role: "ADMIN" },
+      });
+      assert.ok(registered.status === 200 || registered.status === 201, registered.text);
+      const session = await raw("/api/auth/get-session", { cookie: registered.cookie });
+      const id = session.json?.user?.id;
+      if (id) userIds.push(String(id));
+      assert.equal(session.json?.user?.role, "USER");
+      assert.equal(
+        (await call("/api/v1/admin/audit-logs", { cookie: registered.cookie })).status,
+        403,
+      );
+    });
+
+    await check("Operator account endpoints are admin-only (401 anonymous, 403 patient/operator)", async () => {
+      assert.equal((await call("/api/v1/admin/operators")).status, 401);
+      for (const cookie of [patientA.cookie, operator1.cookie]) {
+        assert.equal((await call("/api/v1/admin/operators", { cookie })).status, 403);
+        const create = await call("/api/v1/admin/operators", {
+          method: "POST",
+          cookie,
+          body: {
+            operatorType: "Clinic",
+            name: "Forbidden Clinic",
+            email: `forbidden-${suffix}@example.test`,
+            phone: "+880000000000",
+            city: "Dhaka",
+            country: "Bangladesh",
+            clinicName: "Forbidden Clinic",
+          },
+        });
+        assert.equal(create.status, 403, create.text);
+      }
+    });
+
+    await check("Admin creates a Doctor operator account; OPERATOR role assigned server-side", async () => {
+      const res = await call("/api/v1/admin/operators", {
+        method: "POST",
+        cookie: admin.cookie,
+        body: {
+          operatorType: "Doctor",
+          name: `Dr. Managed ${suffix}`,
+          email: managedEmail,
+          phone: managedPhone,
+          city: "Dhaka",
+          country: "Bangladesh",
+          specialization: "Neurology",
+          qualification: "MBBS, FCPS",
+          experience: 8,
+          consultationFee: 950,
+          department: String(department._id),
+          modes: ["In-Person", "Online"],
+        },
+      });
+      assert.equal(res.status, 201, res.text);
+      const created = res.json?.data?.operator;
+      managedOperatorId = created?._id;
+      managedUserId = created?.userId;
+      managedTempPassword = res.json?.data?.temporaryPassword;
+      assert.ok(managedOperatorId, "operator id missing");
+      createdOperatorIds.push(managedOperatorId);
+      if (managedUserId) userIds.push(String(managedUserId));
+
+      assert.equal(created?.email, managedEmail);
+      assert.equal(created?.account?.role, "OPERATOR");
+      assert.equal(created?.operatorType, "Doctor");
+      assert.equal(created?.specialization, "Neurology");
+      assert.ok(
+        typeof managedTempPassword === "string" && managedTempPassword.length >= 8,
+        "generated temporary password missing",
+      );
+      assert.ok(
+        !JSON.stringify(created).includes(managedTempPassword),
+        "plaintext password leaked into the operator record",
+      );
+
+      const audit = await call("/api/v1/admin/audit-logs?action=OPERATOR_CREATED&limit=50", {
+        cookie: admin.cookie,
+      });
+      assert.equal(audit.status, 200, audit.text);
+      assert.ok(
+        (audit.json?.data ?? []).some(
+          (entry: { targetId?: string }) => entry.targetId === managedOperatorId,
+        ),
+        "OPERATOR_CREATED audit entry missing",
+      );
+    });
+
+    await check("Created operator signs in with the one-time password and has a linked profile", async () => {
+      const cookie = await signIn(managedEmail, managedTempPassword);
+      assert.ok(cookie, "operator sign-in failed");
+      const session = await raw("/api/auth/get-session", { cookie });
+      assert.equal(session.json?.user?.role, "OPERATOR");
+      const me = await call("/api/v1/operators/me", { cookie });
+      assert.equal(me.status, 200, me.text);
+      assert.equal(me.json?.data?.email, managedEmail);
+    });
+
+    await check("Duplicate email/phone and weak passwords are rejected", async () => {
+      const base = {
+        operatorType: "Clinic",
+        name: "Duplicate Clinic",
+        city: "Dhaka",
+        country: "Bangladesh",
+        clinicName: "Duplicate Clinic",
+      };
+      const dupEmail = await call("/api/v1/admin/operators", {
+        method: "POST",
+        cookie: admin.cookie,
+        body: {
+          ...base,
+          email: managedEmail,
+          phone: `+8804${suffix.slice(-9)}`,
+        },
+      });
+      assert.equal(dupEmail.status, 409, dupEmail.text);
+      assert.equal(dupEmail.json?.error?.code, "EMAIL_IN_USE");
+
+      const dupPhone = await call("/api/v1/admin/operators", {
+        method: "POST",
+        cookie: admin.cookie,
+        body: {
+          ...base,
+          email: `dash-dup-phone-${suffix}@example.test`,
+          phone: managedPhone,
+        },
+      });
+      assert.equal(dupPhone.status, 409, dupPhone.text);
+      assert.equal(dupPhone.json?.error?.code, "PHONE_IN_USE");
+
+      const weak = await call("/api/v1/admin/operators", {
+        method: "POST",
+        cookie: admin.cookie,
+        body: {
+          ...base,
+          email: `dash-weak-${suffix}@example.test`,
+          phone: `+8805${suffix.slice(-9)}`,
+          password: "abcdef",
+        },
+      });
+      assert.equal(weak.status, 400, weak.text);
+      assert.ok(
+        ["WEAK_PASSWORD", "VALIDATION_ERROR"].includes(weak.json?.error?.code),
+        `unexpected weak-password error code: ${weak.json?.error?.code}`,
+      );
+
+      const missing = await call("/api/v1/admin/operators", {
+        method: "POST",
+        cookie: admin.cookie,
+        body: {
+          operatorType: "Doctor",
+          name: "Doctor Without Details",
+          email: `dash-missing-${suffix}@example.test`,
+          phone: `+8806${suffix.slice(-9)}`,
+          city: "Dhaka",
+          country: "Bangladesh",
+        },
+      });
+      assert.equal(missing.status, 400, missing.text);
+    });
+
+    await check("Admin searches, filters, paginates and opens operator details", async () => {
+      const list = await call(
+        `/api/v1/admin/operators?search=${encodeURIComponent(`Managed ${suffix}`)}` +
+          `&operatorType=Doctor&page=1&limit=5`,
+        { cookie: admin.cookie },
+      );
+      assert.equal(list.status, 200, list.text);
+      assert.ok(
+        (list.json?.data ?? []).some(
+          (operator: { _id: string }) => operator._id === managedOperatorId,
+        ),
+        "created operator missing from the list",
+      );
+      assert.equal(list.json?.meta?.page, 1);
+      assert.equal(list.json?.meta?.limit, 5);
+
+      const detail = await call(`/api/v1/admin/operators/${managedOperatorId}`, {
+        cookie: admin.cookie,
+      });
+      assert.equal(detail.status, 200, detail.text);
+      assert.equal(detail.json?.data?.account?.role, "OPERATOR");
+      assert.equal(detail.json?.data?.department?.name, department.name);
+    });
+
+    await check("Admin updates, deactivates and reactivates the operator", async () => {
+      const updated = await call(`/api/v1/admin/operators/${managedOperatorId}`, {
+        method: "PATCH",
+        cookie: admin.cookie,
+        body: { name: `Dr. Managed Updated ${suffix}`, consultationFee: 1000, city: "Sylhet" },
+      });
+      assert.equal(updated.status, 200, updated.text);
+      assert.equal(updated.json?.data?.name, `Dr. Managed Updated ${suffix}`);
+      assert.equal(updated.json?.data?.consultationFee, 1000);
+      assert.equal(updated.json?.data?.city, "Sylhet");
+
+      const off = await call(`/api/v1/admin/operators/${managedOperatorId}/status`, {
+        method: "PATCH",
+        cookie: admin.cookie,
+        body: { isActive: false },
+      });
+      assert.equal(off.status, 200, off.text);
+      const offDetail = await call(`/api/v1/admin/operators/${managedOperatorId}`, {
+        cookie: admin.cookie,
+      });
+      assert.equal(offDetail.json?.data?.isActive, false);
+
+      const on = await call(`/api/v1/admin/operators/${managedOperatorId}/status`, {
+        method: "PATCH",
+        cookie: admin.cookie,
+        body: { isActive: true },
+      });
+      assert.equal(on.status, 200, on.text);
+      const onDetail = await call(`/api/v1/admin/operators/${managedOperatorId}`, {
+        cookie: admin.cookie,
+      });
+      assert.equal(onDetail.json?.data?.isActive, true);
+    });
+
+    await check("Delete removes profile + auth account; operators with history are protected (409)", async () => {
+      const blocked = await call(`/api/v1/admin/operators/${op1._id}`, {
+        method: "DELETE",
+        cookie: admin.cookie,
+      });
+      assert.equal(blocked.status, 409, blocked.text);
+      assert.equal(blocked.json?.error?.code, "OPERATOR_HAS_HISTORY");
+
+      const removed = await call(`/api/v1/admin/operators/${managedOperatorId}`, {
+        method: "DELETE",
+        cookie: admin.cookie,
+      });
+      assert.equal(removed.status, 200, removed.text);
+      assert.equal(removed.json?.data?.deleted, true);
+
+      const gone = await call(`/api/v1/admin/operators/${managedOperatorId}`, {
+        cookie: admin.cookie,
+      });
+      assert.equal(gone.status, 404, gone.text);
+
+      const orphan = await User.findOne({ email: managedEmail }).lean();
+      assert.ok(!orphan, "auth user remained after operator deletion");
+      const relogin = await raw("/api/auth/sign-in/email", {
+        method: "POST",
+        body: { email: managedEmail, password: managedTempPassword },
+      });
+      assert.notEqual(relogin.status, 200, "deleted operator could still sign in");
+    });
+
     // ── Payments (stubbed SSLCommerz sandbox) ─────────────────────────
     console.log("\n[payments] initiate → gateway verify → Paid");
 
@@ -800,7 +1066,7 @@ async function main() {
   } finally {
     globalThis.fetch = realFetch;
 
-    const operatorIds = [op1?._id, op2?._id].filter(Boolean);
+    const operatorIds = [op1?._id, op2?._id, ...createdOperatorIds].filter(Boolean);
     await Prescription.deleteMany({ operator: { $in: operatorIds } });
     await ConsultationNote.deleteMany({ operator: { $in: operatorIds } });
     await Payment.deleteMany({ patient: { $in: userIds } });
@@ -814,8 +1080,15 @@ async function main() {
     await Operator.deleteMany({ _id: { $in: operatorIds } });
     await Department.deleteMany({ slug: `dash-cardiology-${suffix}` });
     await User.deleteMany({ _id: { $in: userIds } });
-    await mongoose.connection.db?.collection("session").deleteMany({ userId: { $in: userIds } });
-    await mongoose.connection.db?.collection("account").deleteMany({ userId: { $in: userIds } });
+    const ownerIdVariants = userIds.flatMap((id) =>
+      mongoose.Types.ObjectId.isValid(id) ? [id, new mongoose.Types.ObjectId(id)] : [id],
+    );
+    await mongoose.connection.db?.collection("session").deleteMany({
+      userId: { $in: ownerIdVariants },
+    });
+    await mongoose.connection.db?.collection("account").deleteMany({
+      userId: { $in: ownerIdVariants },
+    });
 
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),

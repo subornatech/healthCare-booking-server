@@ -5,7 +5,12 @@ import { rateLimit } from "express-rate-limit";
 import mongoose from "mongoose";
 
 import router from "./routes/index.js";
+import { AdminRoutes } from "./modules/admin/admin.route.js";
+import { AnalyticsRoutes } from "./modules/analytics/analytics.route.js";
+import { AppointmentRoutes } from "./modules/appointment/appointment.route.js";
+import { OperatorRoutes } from "./modules/operator/operator.route.js";
 import { PaymentRoutes } from "./modules/payment/payment.route.js";
+import { SlotRoutes } from "./modules/slot/slot.route.js";
 import { authHandler } from "./config/auth.js";
 import env, { allowedOrigins } from "./config/env.js";
 import { requestId } from "./middlewares/request-id.js";
@@ -116,9 +121,14 @@ app.get("/api/health", (_req: Request, res: Response) => {
   });
 });
 
-// Alias `/api/payments/*` so SSLCommerz callbacks work at both `/api/payments/*`
-// and `/api/v1/payments/callback/*`.
+// Unversioned `/api/*` aliases reusing the existing module routers so both
+// `/api/*` and `/api/v1/*` serve the exact same protected handlers.
+app.use("/api/admin", AdminRoutes);
+app.use("/api/analytics", AnalyticsRoutes);
+app.use("/api/appointments", AppointmentRoutes);
+app.use("/api/operators", OperatorRoutes);
 app.use("/api/payments", PaymentRoutes);
+app.use("/api/slots", SlotRoutes);
 app.use("/api/v1", router);
 
 // ── 404, then the error boundary (both must be last) ─────────────────

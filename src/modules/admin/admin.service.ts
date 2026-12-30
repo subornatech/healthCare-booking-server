@@ -1,27 +1,39 @@
-import { Types } from "mongoose";
+import { randomInt } from "node:crypto";
+import mongoose, { Types } from "mongoose";
+import { APIError } from "better-auth/api";
 
+import { auth } from "../../config/auth.js";
 import type { AuthContext } from "../../middlewares/auth.js";
 import { AppError } from "../../errors/app-error.js";
 import { buildMeta, parsePagination } from "../../shared/pagination.js";
 import { logger } from "../../shared/logger.js";
+import { PASSWORD_POLICY_MESSAGE, isStrongEnough } from "../../shared/password.js";
 import { AnalyticsService } from "../analytics/analytics.service.js";
 import { Appointment } from "../appointment/appointment.model.js";
+import { Department } from "../department/department.model.js";
 import { NotificationService } from "../notification/notification.service.js";
 import type { IOperator } from "../operator/operator.interface.js";
 import { Operator } from "../operator/operator.model.js";
+import type { CreateOperatorInput } from "../operator/operator.schema.js";
 import { OperatorService } from "../operator/operator.service.js";
 import { PaymentService } from "../payment/payment.service.js";
 import type { PaymentQueryInput } from "../payment/payment.schema.js";
+import { Review } from "../review/review.model.js";
+import { Slot } from "../slot/slot.model.js";
 import { User } from "../user/user.model.js";
 import type { Role } from "../user/user.interface.js";
 import { UserService } from "../user/user.service.js";
 import type { IVerificationRequest } from "../verification/verification.interface.js";
 import { VerificationRequest } from "../verification/verification.model.js";
+import { SavedSpecialist } from "../wishlist/wishlist.model.js";
 import type { AuditAction, AuditTargetType } from "./admin.interface.js";
 import { AuditLog } from "./admin.model.js";
 import type {
   AdminAppointmentsQueryInput,
+  AdminCreateOperatorInput,
   AdminDoctorsQueryInput,
+  AdminOperatorsQueryInput,
+  AdminUpdateOperatorInput,
   AuditLogQueryInput,
   PendingDoctorsQueryInput,
   VerifyDoctorInput,
@@ -400,6 +412,344 @@ const listAppointments = async (query: AdminAppointmentsQueryInput) => {
   return { items, meta: buildMeta(total, pagination) };
 };
 
+/* ── Admin-managed operator accounts ────────────────────────────────── */
+
+type OperatorAccountLean = {
+  _id: Types.ObjectId;
+  name?: string;
+  email?: string;
+  role?: Role;
+  image?: string;
+  createdAt?: Date;
+};
+
+const OPERATOR_PROFILE_FIELDS = [
+  "name", "phone", "profileImage", "bio", "address", "city", "country", "department",
+  "specialization", "qualification", "experience", "consultationFee", "clinicName",
+  "services", "modes", "openHours", "closeHours",
+] as const;
+
+/** Cryptographically secure temporary password that always satisfies the policy. */
+function generateTemporaryPassword(): string {
+  const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const lower = "abcdefghijkmnopqrstuvwxyz";
+  const digits = "23456789";
+  const pick = (set: string) => set[randomInt(set.length)];
+  const chars = [pick(upper), pick(lower), pick(digits), pick(upper), pick(lower)];
+  const pool = upper + lower + digits;
+  while (chars.length < 14) chars.push(pick(pool));
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = randomInt(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join("");
+}
+
+function serializeAdminOperator(operator: OperatorLean, account?: OperatorAccountLean | null) {
+  const rawDepartment = operator.department as unknown;
+  const department =
+    rawDepartment && typeof rawDepartment === "object" && "name" in (rawDepartment as Record<string, unknown>)
+      ? {
+          _id: String((rawDepartment as { _id?: unknown })._id ?? ""),
+          name: String((rawDepartment as { name?: unknown }).name ?? ""),
+          slug: String((rawDepartment as { slug?: unknown }).slug ?? ""),
+        }
+      : rawDepartment
+        ? String(rawDepartment)
+        : null;
+
+  return {
+    _id: String(operator._id),
+    userId: String(operator.userId),
+    operatorType: operator.operatorType,
+    name: operator.name,
+    email: operator.email,
+    phone: operator.phone,
+    profileImage: operator.profileImage ?? "",
+    bio: operator.bio ?? "",
+    address: operator.address ?? "",
+    city: operator.city,
+    country: operator.country,
+    department,
+    specialization: operator.specialization ?? "",
+    qualification: operator.qualification ?? "",
+    experience: operator.experience ?? null,
+    consultationFee: operator.consultationFee ?? null,
+    clinicName: operator.clinicName ?? "",
+    services: operator.services ?? [],
+    modes: operator.modes ?? [],
+    openHours: operator.openHours ?? "",
+    closeHours: operator.closeHours ?? "",
+    verificationStatus: operator.verificationStatus ?? "Pending",
+    isVerified: Boolean(operator.isVerified),
+    isActive: operator.isActive !== false,
+    ratingAverage: operator.ratingAverage ?? 0,
+    ratingCount: operator.ratingCount ?? 0,
+    createdAt: operator.createdAt?.toISOString() ?? null,
+    updatedAt: operator.updatedAt?.toISOString() ?? null,
+    account: account
+      ? {
+          _id: String(account._id),
+          name: account.name ?? "",
+          email: account.email ?? "",
+          role: account.role ?? "USER",
+          image: account.image ?? "",
+          createdAt: account.createdAt?.toISOString() ?? null,
+        }
+      : null,
+  };
+}
+
+/** Remove the Better Auth user, its sessions/accounts and any leftover operator profile. */
+async function deleteAuthAccount(userId: Types.ObjectId | string) {
+  const objectId = new Types.ObjectId(String(userId));
+  const variants = [objectId, String(objectId)];
+  const db = mongoose.connection.db;
+  if (db) {
+    await Promise.all([
+      db.collection("session").deleteMany({ userId: { $in: variants } }),
+      db.collection("account").deleteMany({ userId: { $in: variants } }),
+    ]);
+  }
+  await Operator.deleteMany({ userId: objectId });
+  await User.deleteMany({ _id: { $in: variants } });
+}
+
+function toAccountCreateError(error: unknown): AppError {
+  if (error instanceof AppError) return error;
+  if (error instanceof APIError) {
+    const body = error.body as { message?: string } | undefined;
+    const message = body?.message ?? error.message ?? "The sign-in account could not be created.";
+    if (/already exists|duplicate/i.test(message)) {
+      return AppError.conflict("EMAIL_IN_USE", "An account with that email already exists.");
+    }
+    return AppError.badRequest("ACCOUNT_CREATE_FAILED", message);
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  if (/duplicate key/i.test(message)) {
+    return AppError.conflict("OPERATOR_EXISTS", "An account with that email or phone already exists.");
+  }
+  return AppError.internal("We could not create the operator account. Nothing was saved.", error);
+}
+
+/**
+ * Admin-only Operator account creation.
+ *
+ * 1. Duplicate email/phone checks run before any write.
+ * 2. Better Auth creates the credential record (bcrypt-hashed password).
+ * 3. The OPERATOR role is assigned server-side from the admin's session.
+ * 4. The Operator profile is linked to that auth user.
+ * 5. Any failure after step 2 rolls the auth account back — no orphans.
+ *
+ * A generated temporary password is returned exactly once (never stored in
+ * plaintext, never logged). If the admin supplied one, `temporaryPassword` is null.
+ */
+const createOperatorAccount = async (actor: AuthContext, payload: AdminCreateOperatorInput) => {
+  const email = payload.email.trim().toLowerCase();
+  const phone = payload.phone.trim();
+
+  const [existingUser, existingPhone] = await Promise.all([
+    User.findOne({ email }).select("_id").lean(),
+    Operator.findOne({ phone }).select("_id").lean(),
+  ]);
+  if (existingUser) throw AppError.conflict("EMAIL_IN_USE", "An account with that email already exists.");
+  if (existingPhone) throw AppError.conflict("PHONE_IN_USE", "An operator with that phone number already exists.");
+
+  const generated = !payload.password;
+  const password = payload.password ?? generateTemporaryPassword();
+  if (!isStrongEnough(password)) {
+    throw AppError.badRequest("WEAK_PASSWORD", PASSWORD_POLICY_MESSAGE);
+  }
+
+  // Only an account created by THIS request is ever rolled back. A failed
+  // sign-up (e.g. a duplicate-email race) must never delete another user.
+  let createdUserId: Types.ObjectId | null = null;
+  try {
+    const { password: _password, ...profile } = payload;
+    const signedUp = await auth.api.signUpEmail({
+      body: { name: payload.name, email, password },
+    });
+    createdUserId = new Types.ObjectId(String(signedUp.user.id));
+
+    // The role is assigned by the server — never read from client input.
+    await User.updateOne({ _id: createdUserId }, { $set: { role: "OPERATOR" } });
+    const operator = await OperatorService.createOperator(createdUserId, {
+      ...profile,
+      email,
+      phone,
+      country: payload.country ?? "Bangladesh",
+    } as unknown as CreateOperatorInput);
+
+    await recordAudit(
+      actor,
+      "OPERATOR_CREATED",
+      "OPERATOR",
+      operator._id as Types.ObjectId,
+      `Created operator account for ${operator.name}`,
+      { email, operatorType: operator.operatorType },
+    );
+
+    const account = (await User.findById(createdUserId)
+      .select("name email role image createdAt")
+      .lean()) as unknown as OperatorAccountLean | null;
+
+    return {
+      operator: serializeAdminOperator(operator.toObject() as unknown as OperatorLean, account),
+      temporaryPassword: generated ? password : null,
+    };
+  } catch (error) {
+    if (createdUserId) await deleteAuthAccount(createdUserId);
+    throw toAccountCreateError(error);
+  }
+};
+
+const listOperators = async (query: AdminOperatorsQueryInput) => {
+  const pagination = parsePagination(query);
+  const filter: Record<string, unknown> = {};
+  if (query.operatorType) filter.operatorType = query.operatorType;
+  if (query.status === "active") filter.isActive = true;
+  if (query.status === "inactive") filter.isActive = false;
+  if (query.search) {
+    const regex = new RegExp(escapeRegex(query.search), "i");
+    filter.$or = [
+      { name: regex },
+      { email: regex },
+      { phone: regex },
+      { clinicName: regex },
+      { specialization: regex },
+    ];
+  }
+
+  const [operators, total] = await Promise.all([
+    Operator.find(filter)
+      .select("-verificationDocument")
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(pagination.skip)
+      .limit(pagination.limit)
+      .lean() as unknown as Promise<OperatorLean[]>,
+    Operator.countDocuments(filter),
+  ]);
+
+  const userIds = operators.map((operator) => operator.userId).filter(Boolean);
+  const accounts = userIds.length
+    ? ((await User.find({ _id: { $in: userIds } })
+        .select("name email role image createdAt")
+        .lean()) as unknown as OperatorAccountLean[])
+    : [];
+  const accountByUser = new Map(accounts.map((account) => [String(account._id), account]));
+
+  return {
+    items: operators.map((operator) =>
+      serializeAdminOperator(operator, accountByUser.get(String(operator.userId)) ?? null),
+    ),
+    meta: buildMeta(total, pagination),
+  };
+};
+
+const getOperator = async (id: string) => {
+  if (!Types.ObjectId.isValid(id)) throw AppError.notFound("Operator not found.", "OPERATOR_NOT_FOUND");
+  const operator = (await Operator.findById(id)
+    .select("-verificationDocument")
+    .populate("department", "name slug")
+    .lean()) as unknown as OperatorLean | null;
+  if (!operator) throw AppError.notFound("Operator not found.", "OPERATOR_NOT_FOUND");
+  const account = (await User.findById(operator.userId)
+    .select("name email role image createdAt")
+    .lean()) as unknown as OperatorAccountLean | null;
+  return serializeAdminOperator(operator, account);
+};
+
+const updateOperator = async (actor: AuthContext, id: string, payload: AdminUpdateOperatorInput) => {
+  if (!Types.ObjectId.isValid(id)) throw AppError.notFound("Operator not found.", "OPERATOR_NOT_FOUND");
+  const operator = await Operator.findById(id);
+  if (!operator) throw AppError.notFound("Operator not found.", "OPERATOR_NOT_FOUND");
+
+  if (payload.phone && payload.phone !== operator.phone) {
+    const duplicate = await Operator.findOne({
+      phone: payload.phone,
+      _id: { $ne: operator._id },
+    })
+      .select("_id")
+      .lean();
+    if (duplicate) throw AppError.conflict("PHONE_IN_USE", "An operator with that phone number already exists.");
+  }
+  if (payload.department) {
+    const exists = await Department.exists({ _id: payload.department });
+    if (!exists) throw AppError.notFound("Department not found.", "DEPARTMENT_NOT_FOUND");
+  }
+
+  const changed: string[] = [];
+  for (const field of OPERATOR_PROFILE_FIELDS) {
+    const value = payload[field];
+    if (value === undefined) continue;
+    (operator as unknown as Record<string, unknown>)[field] = value;
+    changed.push(field);
+  }
+
+  try {
+    await operator.save();
+  } catch (error) {
+    if ((error as { code?: number }).code === 11000) {
+      throw AppError.conflict("PHONE_IN_USE", "An operator with that phone number already exists.");
+    }
+    throw error;
+  }
+
+  if (payload.name) {
+    await User.updateOne({ _id: operator.userId }, { $set: { name: payload.name } });
+  }
+  if (changed.length > 0) {
+    await recordAudit(
+      actor,
+      "OPERATOR_UPDATED",
+      "OPERATOR",
+      operator._id as Types.ObjectId,
+      `Updated operator profile for ${operator.name}`,
+      { fields: changed },
+    );
+  }
+  return getOperator(String(operator._id));
+};
+
+const deleteOperator = async (actor: AuthContext, id: string) => {
+  if (!Types.ObjectId.isValid(id)) throw AppError.notFound("Operator not found.", "OPERATOR_NOT_FOUND");
+  const operator = (await Operator.findById(id)
+    .select("_id userId name email")
+    .lean()) as unknown as
+    | (Pick<OperatorLean, "_id" | "userId" | "name" | "email">)
+    | null;
+  if (!operator) throw AppError.notFound("Operator not found.", "OPERATOR_NOT_FOUND");
+
+  const [hasAppointments, hasReviews] = await Promise.all([
+    Appointment.exists({ operator: operator._id }),
+    Review.exists({ operator: operator._id }),
+  ]);
+  if (hasAppointments || hasReviews) {
+    throw AppError.conflict(
+      "OPERATOR_HAS_HISTORY",
+      "This operator has appointment or review history and cannot be deleted. Deactivate the account instead.",
+    );
+  }
+
+  await Promise.all([
+    Slot.deleteMany({ operator: operator._id }),
+    VerificationRequest.deleteMany({ operator: operator._id }),
+    SavedSpecialist.deleteMany({ operator: operator._id }),
+  ]);
+  await Operator.deleteOne({ _id: operator._id });
+  if (operator.userId) await deleteAuthAccount(operator.userId);
+
+  await recordAudit(
+    actor,
+    "OPERATOR_DELETED",
+    "OPERATOR",
+    operator._id,
+    `Deleted operator account for ${operator.name}`,
+    { email: operator.email },
+  );
+  return { _id: String(operator._id), deleted: true };
+};
+
 export const AdminService = {
   listDoctors,
   pendingDoctors,
@@ -411,4 +761,9 @@ export const AdminService = {
   getAnalytics,
   listAuditLogs,
   listAppointments,
+  createOperatorAccount,
+  listOperators,
+  getOperator,
+  updateOperator,
+  deleteOperator,
 };

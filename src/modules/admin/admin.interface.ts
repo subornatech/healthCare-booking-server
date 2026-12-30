@@ -6,6 +6,9 @@ export type AuditAction =
   | "VERIFICATION_RESET"
   | "OPERATOR_SUSPENDED"
   | "OPERATOR_REACTIVATED"
+  | "OPERATOR_CREATED"
+  | "OPERATOR_UPDATED"
+  | "OPERATOR_DELETED"
   | "USER_ROLE_CHANGED";
 
 export type AuditTargetType = "OPERATOR" | "USER";

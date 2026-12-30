@@ -1,17 +1,25 @@
 /**
- * Authentication middleware — Better Auth is the only authority.
+ * Authentication middleware — Better Auth JWT plugin + `jose` JWKS verification.
  *
  * A request is accepted only after a JWT has been cryptographically verified
- * by Better Auth's JWT plugin (JWKS signature + expiry + issuer + audience).
- * The JWT is obtained either from the `Authorization` header or, for the
- * browser's cookie session, minted server-side from that session via
+ * using `jose`'s `jwtVerify` against the public JWKS exposed by Better Auth's
+ * JWT plugin (`auth.api.getJwks()` / `GET /api/auth/jwks`).
+ * The JWT is obtained either from the `Authorization: Bearer <jwt>` header or,
+ * for the browser's cookie session, minted server-side from that session via
  * `auth.api.getToken`. Roles and user ids are then re-read from MongoDB —
  * a token claim is never used as an authorization decision on its own.
  */
 import type { NextFunction, Request, RequestHandler, Response } from "express";
+import {
+  createLocalJWKSet,
+  errors as joseErrors,
+  jwtVerify,
+  type JSONWebKeySet,
+} from "jose";
 import type { Document, Types } from "mongoose";
 
 import { asHeaders, auth } from "../config/auth.js";
+import env from "../config/env.js";
 import { AppError } from "../errors/app-error.js";
 import { Operator } from "../modules/operator/operator.model.js";
 import { User } from "../modules/user/user.model.js";
@@ -29,21 +37,60 @@ export type AuthContext = {
 
 type Claims = { sub: string; role?: string };
 
+const JWT_ISSUER = env.BETTER_AUTH_URL ?? "http://localhost:8080/api/auth";
+const JWT_AUDIENCE = env.BETTER_AUTH_URL ?? "http://localhost:8080/api/auth";
+
+let cachedJwks: ReturnType<typeof createLocalJWKSet> | null = null;
+
+async function getJwks(forceRefresh = false): Promise<ReturnType<typeof createLocalJWKSet>> {
+  if (cachedJwks && !forceRefresh) return cachedJwks;
+
+  const jwks = (await auth.api.getJwks()) as JSONWebKeySet;
+  if (!jwks?.keys?.length) {
+    throw AppError.unauthorized("No signing keys are available to verify this session.");
+  }
+
+  cachedJwks = createLocalJWKSet(jwks);
+  return cachedJwks;
+}
+
 function bearerToken(req: Request): string | undefined {
   const header = req.header("authorization");
   if (header?.startsWith("Bearer ")) return header.slice(7).trim();
   return undefined;
 }
 
-async function verifyJwt(token: string): Promise<Claims> {
-  const result = await auth.api.verifyJWT({ body: { token } });
-  const payload = result?.payload;
-  if (!payload?.sub) throw AppError.unauthorized("Your session is invalid or has expired.");
+async function verifyWithJwks(token: string, forceRefresh = false): Promise<Claims> {
+  const jwks = await getJwks(forceRefresh);
+  const { payload } = await jwtVerify(token, jwks, {
+    issuer: JWT_ISSUER,
+    audience: JWT_AUDIENCE,
+  });
+
+  if (!payload.sub) {
+    throw AppError.unauthorized("Your session is invalid or has expired.");
+  }
 
   return {
     sub: payload.sub,
     role: typeof payload.role === "string" ? payload.role : undefined,
   };
+}
+
+async function verifyJwt(token: string): Promise<Claims> {
+  try {
+    return await verifyWithJwks(token, false);
+  } catch (error) {
+    // Handle key rotation transparently by refreshing the cached JWKS once.
+    if (error instanceof joseErrors.JWKSNoMatchingKey) {
+      try {
+        return await verifyWithJwks(token, true);
+      } catch {
+        throw AppError.unauthorized("Your session is invalid or has expired.");
+      }
+    }
+    throw AppError.unauthorized("Your session is invalid or has expired.");
+  }
 }
 
 /** Exchange a valid database session cookie for a signed JWT, server-side. */

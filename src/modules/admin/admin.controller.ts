@@ -5,7 +5,10 @@ import type { PaymentQueryInput } from "../payment/payment.schema.js";
 import type { ListUsersQueryInput } from "../user/user.schema.js";
 import type {
   AdminAppointmentsQueryInput,
+  AdminCreateOperatorInput,
   AdminDoctorsQueryInput,
+  AdminOperatorsQueryInput,
+  AdminUpdateOperatorInput,
   AuditLogQueryInput,
   PendingDoctorsQueryInput,
   SetDoctorStatusInput,
@@ -73,6 +76,55 @@ const listAppointments = asyncHandler(async (req, res) => {
   sendSuccess(res, items, { meta });
 });
 
+/* ── Admin-managed operator accounts ────────────────────────────────── */
+
+const listOperators = asyncHandler(async (req, res) => {
+  const { items, meta } = await AdminService.listOperators(req.query as AdminOperatorsQueryInput);
+  sendSuccess(res, items, { meta });
+});
+
+const createOperator = asyncHandler(async (req, res) => {
+  sendSuccess(
+    res,
+    await AdminService.createOperatorAccount(req.auth as AuthContext, req.body as AdminCreateOperatorInput),
+    {
+      status: 201,
+      message: "Operator account created.",
+    },
+  );
+});
+
+const getOperator = asyncHandler(async (req, res) => {
+  sendSuccess(res, await AdminService.getOperator(String(req.params.id)));
+});
+
+const updateOperator = asyncHandler(async (req, res) => {
+  sendSuccess(
+    res,
+    await AdminService.updateOperator(
+      req.auth as AuthContext,
+      String(req.params.id),
+      req.body as AdminUpdateOperatorInput,
+    ),
+    { message: "Operator profile updated." },
+  );
+});
+
+const setOperatorStatus = asyncHandler(async (req, res) => {
+  const body = req.body as SetDoctorStatusInput;
+  sendSuccess(
+    res,
+    await AdminService.setDoctorStatus(req.auth as AuthContext, String(req.params.id), body.isActive),
+    { message: body.isActive ? "Operator reactivated." : "Operator deactivated." },
+  );
+});
+
+const deleteOperator = asyncHandler(async (req, res) => {
+  sendSuccess(res, await AdminService.deleteOperator(req.auth as AuthContext, String(req.params.id)), {
+    message: "Operator account deleted.",
+  });
+});
+
 export const AdminController = {
   listDoctors,
   pendingDoctors,
@@ -84,4 +136,10 @@ export const AdminController = {
   getAnalytics,
   listAuditLogs,
   listAppointments,
+  listOperators,
+  createOperator,
+  getOperator,
+  updateOperator,
+  setOperatorStatus,
+  deleteOperator,
 };
