@@ -4,11 +4,10 @@
  * Run:  npx tsx scripts/verify-modules.ts --only=core
  *
  * Uses the configured Atlas connection with uniquely-named fixtures and
- * removes every document it creates. Tokens are signed with the same secret
- * and algorithm the Better Auth JWT plugin uses, so the HTTP checks exercise
- * the real requireAuth / requireRole boundary.
+ * removes every document it creates. The HTTP checks send forged HS256 tokens
+ * signed with the shared secret to confirm requireAuth rejects anything that
+ * is not signed by Better Auth's JWKS-backed JWT plugin.
  */
-process.env.BETTER_AUTH_SECRET ||= "verify-only-secret-not-for-production";
 process.env.NODE_ENV ||= "test";
 
 import assert from "node:assert/strict";
@@ -16,7 +15,11 @@ import type { AddressInfo } from "node:net";
 import jwt from "jsonwebtoken";
 
 const onlyFlag = process.argv.find((arg) => arg.startsWith("--only"));
-const only = onlyFlag?.includes("=") ? onlyFlag.split("=")[1] : (process.argv[process.argv.indexOf(onlyFlag ?? "") + 1] ?? "all");
+const only = !onlyFlag
+  ? "all"
+  : onlyFlag.includes("=")
+    ? onlyFlag.split("=")[1]
+    : (process.argv[process.argv.indexOf(onlyFlag) + 1] ?? "all");
 const run = (section: string) => only === "all" || only === section;
 
 const results: string[] = [];

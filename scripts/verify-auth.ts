@@ -3,11 +3,10 @@
  *
  *   npx tsx scripts/verify-auth.ts
  *
- * Exercises registration (including password policy and ADMIN-injection),
+ * Exercises registration (including password policy and server-assigned roles),
  * login/logout, persistent cookie sessions, the JWT plugin's /token endpoint,
  * 401/403 for each role, and cross-user privacy.
  */
-process.env.BETTER_AUTH_SECRET ||= "verify-only-secret-0123456789abcdefghijklmnopqrstuvwxyz";
 process.env.NODE_ENV ||= "test";
 
 import assert from "node:assert/strict";
@@ -98,7 +97,7 @@ async function main() {
       assert.match(res.text, /uppercase|Password must/);
     });
 
-    const patient = await signUp("Auth Patient", `auth-patient-${suffix}@example.test`, "Patient1", "USER");
+    const patient = await signUp("Auth Patient", `auth-patient-${suffix}@example.test`, "Patient1");
     await check("Patient registers with a valid password and gets USER role", async () => {
       assert.ok([200, 201].includes(patient.status), `sign-up status ${patient.status}: ${patient.text}`);
       assert.equal(patient.user.role, "USER");
@@ -110,10 +109,13 @@ async function main() {
       assert.equal(escalator.user.role, "USER");
     });
 
-    const operator = await signUp("Auth Doctor", `auth-operator-${suffix}@example.test`, "Operator1", "OPERATOR");
-    await check("Operator registration keeps the OPERATOR role", async () => {
-      assert.equal(operator.user.role, "OPERATOR");
+    const operatorEmail = `auth-operator-${suffix}@example.test`;
+    const operator = await signUp("Auth Doctor", operatorEmail, "Operator1", "OPERATOR");
+    await check("Public registration cannot select OPERATOR (assigned USER)", async () => {
+      assert.equal(operator.user.role, "USER");
     });
+    // Operator accounts are provisioned server-side; promote this fixture for access checks below.
+    await User.updateOne({ email: operatorEmail }, { $set: { role: "OPERATOR" } });
 
     const adminUser = await signUp("Auth Admin", `auth-admin-${suffix}@example.test`, "AdminUser1");
     await User.updateOne({ email: `auth-admin-${suffix}@example.test` }, { $set: { role: "ADMIN" } });
