@@ -12,6 +12,7 @@
     "lint:fix": "eslint . --fix",
     "test": "echo \"No test suite configured yet\" && exit 0",
     "seed:admin": "tsx scripts/provision-admin.ts",
+    "seed:branches": "tsx scripts/seed-branches.ts",
     "verify:modules": "tsx scripts/verify-modules.ts",
     "verify:auth": "tsx scripts/verify-auth.ts",
     "verify:dashboard": "tsx scripts/verify-dashboard.ts",

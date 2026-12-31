@@ -7,9 +7,12 @@ import type { ListUsersQueryInput } from "../user/user.schema.js";
 import type {
   AdminAppointmentsQueryInput,
   AdminCreateOperatorInput,
+  AdminCreateOrganizationInput,
   AdminDoctorsQueryInput,
   AdminOperatorsQueryInput,
+  AdminOrganizationsQueryInput,
   AdminUpdateOperatorInput,
+  AdminUpdateOrganizationInput,
   AuditLogQueryInput,
   PendingDoctorsQueryInput,
   SetDoctorStatusInput,
@@ -130,6 +133,62 @@ const deleteOperator = asyncHandler(async (req, res) => {
   });
 });
 
+/* ── Admin-managed Clinic & Hospital organizations ─────────────────── */
+
+const listOrganizations = asyncHandler(async (req, res) => {
+  const { items, meta } = await AdminService.listOrganizations(
+    req.query as unknown as AdminOrganizationsQueryInput,
+  );
+  sendSuccess(res, items, { meta });
+});
+
+const createOrganization = asyncHandler(async (req, res) => {
+  sendSuccess(
+    res,
+    await AdminService.createOrganization(
+      req.auth as AuthContext,
+      req.body as AdminCreateOrganizationInput,
+    ),
+    {
+      status: 201,
+      message: "Organization created successfully.",
+    },
+  );
+});
+
+const getOrganization = asyncHandler(async (req, res) => {
+  sendSuccess(res, await AdminService.getOrganization(String(req.params.id)));
+});
+
+const updateOrganization = asyncHandler(async (req, res) => {
+  sendSuccess(
+    res,
+    await AdminService.updateOrganization(
+      req.auth as AuthContext,
+      String(req.params.id),
+      req.body as AdminUpdateOrganizationInput,
+    ),
+    { message: "Organization updated successfully." },
+  );
+});
+
+const setOrganizationStatus = asyncHandler(async (req, res) => {
+  const body = req.body as SetDoctorStatusInput;
+  sendSuccess(
+    res,
+    await AdminService.setOrganizationStatus(
+      req.auth as AuthContext,
+      String(req.params.id),
+      body.isActive,
+    ),
+    { message: body.isActive ? "Organization activated." : "Organization deactivated." },
+  );
+});
+
+const listOrganizationBranches = asyncHandler(async (req, res) => {
+  sendSuccess(res, await AdminService.listOrganizationBranches(String(req.params.id)));
+});
+
 export const AdminController = {
   listDoctors,
   pendingDoctors,
@@ -148,4 +207,10 @@ export const AdminController = {
   updateOperator,
   setOperatorStatus,
   deleteOperator,
+  listOrganizations,
+  createOrganization,
+  getOrganization,
+  updateOrganization,
+  setOrganizationStatus,
+  listOrganizationBranches,
 };

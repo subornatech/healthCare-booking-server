@@ -20,6 +20,7 @@ export const createOperatorSchema = z
     city: z.string().min(2).max(100),
     country: z.string().min(2).max(100).default("Bangladesh"),
     department: objectId.optional(),
+    branch: objectId.optional(),
     specialization: z.string().max(120).optional(),
     qualification: z.string().max(200).optional(),
     experience: z.number().int().min(0).max(80).optional(),
@@ -57,6 +58,7 @@ export const updateOperatorSchema = z
     city: z.string().min(2).max(100).optional(),
     country: z.string().min(2).max(100).optional(),
     department: objectId.optional(),
+    branch: objectId.optional(),
     specialization: z.string().max(120).optional(),
     qualification: z.string().max(200).optional(),
     experience: z.number().int().min(0).max(80).optional(),
@@ -74,6 +76,7 @@ export const searchOperatorsSchema = z
   .object({
     operatorType: z.enum(["Doctor", "Clinic"]).optional(),
     department: objectId.optional(),
+    branch: objectId.optional(),
     minFee: z.coerce.number().min(0).optional(),
     maxFee: z.coerce.number().min(0).optional(),
     minRating: z.coerce.number().min(0).max(5).optional(),

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { Types } from "mongoose";
 
 import type { AuthContext } from "../../middlewares/auth.js";
-import env from "../../config/env.js";
+import env, { backendUrl } from "../../config/env.js";
 import { AppError } from "../../errors/app-error.js";
 import { buildMeta, parsePagination } from "../../shared/pagination.js";
 import { AppointmentService } from "../appointment/appointment.service.js";
@@ -12,7 +12,16 @@ import { Payment } from "./payment.model.js";
 import type { PaymentCallbackInput, PaymentQueryInput } from "./payment.schema.js";
 
 const GATEWAY = "sslcommerz";
-const callbackUrl = (path: string) => `${env.PUBLIC_API_URL}/api/v1/payments/callback/${path}`;
+const defaultCallbackUrl = (path: string) => `${backendUrl}/api/v1/payments/callback/${path}`;
+
+function callbackUrls() {
+  return {
+    success: env.SSLCOMMERZ_SUCCESS_URL ?? defaultCallbackUrl("success"),
+    fail: env.SSLCOMMERZ_FAIL_URL ?? defaultCallbackUrl("fail"),
+    cancel: env.SSLCOMMERZ_CANCEL_URL ?? defaultCallbackUrl("cancel"),
+    ipn: env.SSLCOMMERZ_IPN_URL ?? defaultCallbackUrl("ipn"),
+  };
+}
 
 function gatewayConfig() {
   if (!env.SSLCOMMERZ_STORE_ID || !env.SSLCOMMERZ_STORE_PASSWORD) {
@@ -21,9 +30,10 @@ function gatewayConfig() {
       "Payments are not configured on this server yet.",
     );
   }
-  const defaultBase = env.SSLCOMMERZ_IS_LIVE
-    ? "https://securepay.sslcommerz.com"
-    : "https://sandbox.sslcommerz.com";
+  const isSandbox = env.SSLCOMMERZ_IS_SANDBOX ?? !env.SSLCOMMERZ_IS_LIVE;
+  const defaultBase = isSandbox
+    ? "https://sandbox.sslcommerz.com"
+    : "https://securepay.sslcommerz.com";
   return {
     storeId: env.SSLCOMMERZ_STORE_ID,
     storePassword: env.SSLCOMMERZ_STORE_PASSWORD,
@@ -31,7 +41,14 @@ function gatewayConfig() {
   };
 }
 
-/** Idempotent initiation: repeated calls for the same unpaid booking reuse its record. */
+/**
+ * Initiate an SSLCommerz Sandbox/Live checkout session.
+ * - Identity comes from the verified session (`actor.userId`).
+ * - Fee is ALWAYS read from the Appointment document in MongoDB.
+ * - Reuses an active `Initiated` session to prevent accidental duplicates.
+ * - Creates a NEW Payment document when retrying after `Failed`/`Cancelled`
+ *   so full payment attempt history is preserved.
+ */
 const initiate = async (actor: AuthContext, appointmentId: Types.ObjectId | string) => {
   const config = gatewayConfig();
   const appointment = await Appointment.findById(appointmentId);
@@ -39,34 +56,46 @@ const initiate = async (actor: AuthContext, appointmentId: Types.ObjectId | stri
   if (String(appointment.patient) !== String(actor.userId)) {
     throw AppError.forbidden("This appointment does not belong to you.");
   }
-  if (appointment.status === "Cancelled") {
-    throw AppError.conflict("APPOINTMENT_CANCELLED", "A cancelled appointment cannot be paid.");
+  if (["Cancelled", "Rejected", "Completed", "NoShow"].includes(appointment.status)) {
+    throw AppError.conflict(
+      "APPOINTMENT_NOT_PAYABLE",
+      `A ${appointment.status.toLowerCase()} appointment cannot be paid.`,
+    );
+  }
+  if (appointment.paymentStatus === "Paid") {
+    throw AppError.conflict("ALREADY_PAID", "This appointment has already been paid.");
+  }
+  if (typeof appointment.consultationFee !== "number" || appointment.consultationFee <= 0) {
+    throw AppError.unprocessable("INVALID_AMOUNT", "This appointment does not have a valid payable fee.");
   }
 
-  const existing = await Payment.findOne({ appointment: appointment._id });
-  if (existing?.status === "Paid") {
+  const paidPayment = await Payment.exists({ appointment: appointment._id, status: "Paid" });
+  if (paidPayment) {
     throw AppError.conflict("ALREADY_PAID", "This appointment has already been paid.");
   }
 
   const patient = await User.findById(actor.userId).lean();
   if (!patient) throw AppError.notFound("User not found.", "USER_NOT_FOUND");
 
-  const isRetry = existing?.status === "Failed" || existing?.status === "Cancelled";
-  const bookingReference = existing?.bookingReference ?? `BK-${Date.now()}-${randomBytes(3).toString("hex")}`;
+  const activeInitiated = await Payment.findOne({
+    appointment: appointment._id,
+    status: "Initiated",
+  }).sort({ createdAt: -1 });
+
+  const bookingReference = activeInitiated?.bookingReference ?? `BK-${Date.now()}-${randomBytes(3).toString("hex")}`;
   const transactionId =
-    existing && !isRetry
-      ? existing.transactionId
-      : `TX-${bookingReference}-${randomBytes(2).toString("hex")}`;
+    activeInitiated?.transactionId ?? `CS-${Date.now()}-${randomBytes(3).toString("hex").toUpperCase()}`;
+  const urls = callbackUrls();
   const form = new URLSearchParams({
     store_id: config.storeId,
     store_passwd: config.storePassword,
     total_amount: String(appointment.consultationFee),
     currency: "BDT",
     tran_id: transactionId,
-    success_url: callbackUrl("success"),
-    fail_url: callbackUrl("fail"),
-    cancel_url: callbackUrl("cancel"),
-    ipn_url: callbackUrl("ipn"),
+    success_url: urls.success,
+    fail_url: urls.fail,
+    cancel_url: urls.cancel,
+    ipn_url: urls.ipn,
     cus_name: patient.name,
     cus_email: patient.email,
     cus_phone: patient.phone || "N/A",
@@ -81,35 +110,51 @@ const initiate = async (actor: AuthContext, appointmentId: Types.ObjectId | stri
     value_b: String(actor.userId),
   });
 
-  const response = await fetch(`${config.base}/gwprocess/v4/api.php`, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: form.toString(),
-    signal: AbortSignal.timeout(20_000),
-  });
-  if (!response.ok) throw AppError.serviceUnavailable("PAYMENT_GATEWAY_ERROR", "The payment gateway is unavailable.");
-
-  const gateway = (await response.json()) as {
+  let gateway: {
     status?: string;
     GatewayPageURL?: string;
     sessionkey?: string;
     failedreason?: string;
   };
-  if (gateway.status !== "SUCCESS" || !gateway.GatewayPageURL) {
+  try {
+    const response = await fetch(`${config.base}/gwprocess/v4/api.php`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: form.toString(),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!response.ok) {
+      throw AppError.serviceUnavailable("PAYMENT_GATEWAY_ERROR", "The payment gateway is unavailable.");
+    }
+    gateway = (await response.json()) as typeof gateway;
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw AppError.serviceUnavailable(
+      "PAYMENT_GATEWAY_ERROR",
+      "Could not reach the payment gateway. Please try again.",
+    );
+  }
+
+  let validatedGatewayUrl: string;
+  try {
+    const parsedUrl = new URL(gateway.GatewayPageURL ?? "");
+    if (gateway.status !== "SUCCESS" || parsedUrl.protocol !== "https:") {
+      throw new Error("Invalid gateway URL");
+    }
+    validatedGatewayUrl = parsedUrl.toString();
+  } catch {
     throw AppError.serviceUnavailable(
       "PAYMENT_INIT_FAILED",
       gateway.failedreason || "The payment session could not be created.",
     );
   }
 
-  const payment = existing
+  const payment = activeInitiated
     ? await Payment.findByIdAndUpdate(
-        existing._id,
+        activeInitiated._id,
         {
           $set: {
-            transactionId,
             amount: appointment.consultationFee,
-            status: "Initiated",
             validationStatus: "Pending",
             failureReason: "",
             gatewayResponse: { sessionkey: gateway.sessionkey },
@@ -130,7 +175,11 @@ const initiate = async (actor: AuthContext, appointmentId: Types.ObjectId | stri
         gatewayResponse: { sessionkey: gateway.sessionkey },
       });
 
-  return { gatewayUrl: gateway.GatewayPageURL, payment };
+  if (!payment) {
+    throw AppError.internal("Failed to persist payment session.");
+  }
+
+  return { gatewayUrl: validatedGatewayUrl, payment };
 };
 
 /** Server-to-server status lookup. Never trust the redirect's query params. */
@@ -175,6 +224,16 @@ const verify = async (payload: PaymentCallbackInput) => {
 
   const paymentMethod = result.card_type || result.card_issuer || "";
   const gatewayTransactionId = result.bank_tran_id || payload.val_id;
+  const paidAt = new Date();
+
+  const alreadyPaidForAppointment = await Payment.findOne({
+    appointment: payment.appointment,
+    status: "Paid",
+    _id: { $ne: payment._id },
+  });
+  if (alreadyPaidForAppointment) {
+    throw AppError.conflict("ALREADY_PAID", "This appointment already has a verified payment.");
+  }
 
   // Atomic transition prevents duplicate processing when redirect + IPN race.
   const updated = await Payment.findOneAndUpdate(
@@ -183,7 +242,7 @@ const verify = async (payload: PaymentCallbackInput) => {
       $set: {
         status: "Paid",
         validationStatus: "Valid",
-        paidAt: new Date(),
+        paidAt,
         gatewayTransactionId,
         paymentMethod,
         failureReason: "",
@@ -204,7 +263,10 @@ const verify = async (payload: PaymentCallbackInput) => {
     throw AppError.notFound("Payment not found.", "PAYMENT_NOT_FOUND");
   }
 
-  await AppointmentService.confirmAfterPayment(updated.appointment);
+  await AppointmentService.confirmAfterPayment(updated.appointment, {
+    transactionId: updated.transactionId,
+    paidAt: updated.paidAt ?? paidAt,
+  });
   return updated;
 };
 
@@ -228,8 +290,9 @@ const markFailure = async (payload: PaymentCallbackInput, outcome: "Failed" | "C
   payment.validationStatus = "Invalid";
   payment.failureReason = outcome === "Cancelled" ? "Cancelled at the gateway" : "Payment failed at the gateway";
   await payment.save();
-  await AppointmentService.cancelAfterPaymentFailure(
+  await AppointmentService.recordPaymentFailure(
     payment.appointment,
+    outcome,
     payment.failureReason,
   );
   return payment;
@@ -312,6 +375,19 @@ const getByTransactionId = async (actor: AuthContext, transactionId: string) => 
   return payment;
 };
 
+/** Payment attempt history for a single appointment — strictly owner or ADMIN. */
+const listByAppointment = async (actor: AuthContext, appointmentId: string) => {
+  const appointment = await Appointment.findById(appointmentId).select("patient").lean();
+  if (!appointment) throw AppError.notFound("Appointment not found.", "APPOINTMENT_NOT_FOUND");
+  if (String(appointment.patient) !== String(actor.userId) && actor.role !== "ADMIN") {
+    throw AppError.forbidden("You cannot view payments for this appointment.");
+  }
+  return Payment.find({ appointment: appointmentId })
+    .select("-gatewayResponse")
+    .sort({ createdAt: -1, _id: -1 })
+    .lean();
+};
+
 /** Admin transaction audit — all gateway records, filterable, no gateway secrets. */
 const listAll = async (query: PaymentQueryInput) => {
   const pagination = parsePagination(query);
@@ -377,6 +453,7 @@ export const PaymentService = {
   listMine,
   receipt,
   getByTransactionId,
+  listByAppointment,
   listAll,
   getSummary,
 };

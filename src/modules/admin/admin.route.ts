@@ -16,11 +16,15 @@ import { AdminController } from "./admin.controller.js";
 import {
   adminAppointmentsQuerySchema,
   adminCreateOperatorSchema,
+  adminCreateOrganizationSchema,
   adminDoctorsQuerySchema,
   adminOperatorsQuerySchema,
+  adminOrganizationsQuerySchema,
   adminSetRoleSchema,
   adminUpdateOperatorSchema,
+  adminUpdateOrganizationSchema,
   auditLogQuerySchema,
+  organizationIdParamSchema,
   pendingDoctorsQuerySchema,
   setDoctorStatusSchema,
   verifyDoctorSchema,
@@ -52,6 +56,40 @@ router.patch(
   AdminController.setOperatorStatus,
 );
 router.delete("/operators/:id", AdminController.deleteOperator);
+
+// Clinic & Hospital organization management — reuses Operator records (`operatorType: "Clinic"`).
+router.get(
+  "/organizations",
+  validate(adminOrganizationsQuerySchema, "query"),
+  AdminController.listOrganizations,
+);
+router.post(
+  "/organizations",
+  validate(adminCreateOrganizationSchema),
+  AdminController.createOrganization,
+);
+router.get(
+  "/organizations/:id",
+  validate(organizationIdParamSchema, "params"),
+  AdminController.getOrganization,
+);
+router.patch(
+  "/organizations/:id",
+  validate(organizationIdParamSchema, "params"),
+  validate(adminUpdateOrganizationSchema),
+  AdminController.updateOrganization,
+);
+router.patch(
+  "/organizations/:id/status",
+  validate(organizationIdParamSchema, "params"),
+  validate(setDoctorStatusSchema),
+  AdminController.setOrganizationStatus,
+);
+router.get(
+  "/organizations/:id/branches",
+  validate(organizationIdParamSchema, "params"),
+  AdminController.listOrganizationBranches,
+);
 
 router.get("/users", validate(listUsersQuerySchema, "query"), AdminController.listUsers);
 router.patch("/users/:id/role", validate(adminSetRoleSchema), AdminController.setUserRole);

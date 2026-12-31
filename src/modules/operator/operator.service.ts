@@ -9,7 +9,7 @@ import type { CreateOperatorInput, SearchOperatorsInput, UpdateOperatorInput } f
 
 const SORTABLE = ["consultationFee", "ratingAverage", "experience", "name", "createdAt"] as const;
 const EDITABLE_FIELDS = [
-  "name", "phone", "profileImage", "bio", "address", "city", "country", "department",
+  "name", "phone", "profileImage", "bio", "address", "city", "country", "department", "branch",
   "specialization", "qualification", "experience", "consultationFee", "clinicName", "services", "modes",
   "openHours", "closeHours",
 ] as const;
@@ -26,6 +26,7 @@ const searchOperators = async (query: SearchOperatorsInput) => {
 
   if (query.operatorType) filter.operatorType = query.operatorType;
   if (query.department) filter.department = new Types.ObjectId(query.department);
+  if (query.branch) filter.branch = new Types.ObjectId(query.branch);
   if (query.minFee !== undefined || query.maxFee !== undefined) {
     filter.consultationFee = {
       ...(query.minFee !== undefined ? { $gte: query.minFee } : {}),
@@ -50,6 +51,7 @@ const searchOperators = async (query: SearchOperatorsInput) => {
     Operator.find(filter)
       .select("-verificationDocument -rejectionReason")
       .populate("department", "name slug")
+      .populate("branch", "name code city address status")
       .sort(sort)
       .skip(pagination.skip)
       .limit(pagination.limit)
@@ -104,6 +106,7 @@ const getOperatorById = async (id: string) => {
   const operator = await Operator.findById(id)
     .select("-verificationDocument -rejectionReason")
     .populate("department", "name slug")
+    .populate("branch", "name code city address phone email openTime closeTime status")
     .lean();
   if (!operator) throw AppError.notFound("Operator not found.", "OPERATOR_NOT_FOUND");
   return operator;

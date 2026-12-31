@@ -5,6 +5,7 @@ import type { ISlot } from "./slot.interface.js";
 const slotSchema = new Schema<ISlot>(
   {
     operator: { type: Schema.Types.ObjectId, ref: "Operator", required: true },
+    branch: { type: Schema.Types.ObjectId, ref: "Branch", default: null, index: true },
     date: { type: Date, required: true },
     startTime: { type: String, required: true },
     endTime: { type: String, required: true },

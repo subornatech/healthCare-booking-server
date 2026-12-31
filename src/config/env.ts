@@ -35,9 +35,13 @@ const envSchema = z.object({
 
   /** Comma-separated browser origins allowed by CORS. */
   CLIENT_URL: z.string().min(1).default("http://localhost:3000"),
+  /** Optional alias for CLIENT_URL used by payment redirect configuration. */
+  FRONTEND_URL: z.string().min(1).optional(),
 
   /** Publicly reachable backend origin, used to build SSLCommerz callbacks. */
   PUBLIC_API_URL: z.string().min(1).default("http://localhost:8080"),
+  /** Optional alias for PUBLIC_API_URL used by SSLCommerz callback URLs. */
+  BACKEND_URL: z.string().min(1).optional(),
 
   /** Requests per IP per 15-minute window. */
   RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(300),
@@ -57,7 +61,15 @@ const envSchema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((value) => value === "true"),
+  SSLCOMMERZ_IS_SANDBOX: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((value) => (value === undefined ? undefined : value === "true")),
   SSLCOMMERZ_BASE_URL: z.string().min(1).optional(),
+  SSLCOMMERZ_SUCCESS_URL: z.string().min(1).optional(),
+  SSLCOMMERZ_FAIL_URL: z.string().min(1).optional(),
+  SSLCOMMERZ_CANCEL_URL: z.string().min(1).optional(),
+  SSLCOMMERZ_IPN_URL: z.string().min(1).optional(),
 
   // ── Phase 7: Gemini ──────────────────────────────────────────────
   GEMINI_API_KEY: z.string().min(1).optional(),
@@ -85,10 +97,17 @@ export const env = Object.freeze(parsed.data);
 
 /** Browser origins allowed by CORS, already split and de-blanked. */
 export const allowedOrigins: readonly string[] = Object.freeze(
-  env.CLIENT_URL.split(",")
-    .map((origin) => origin.trim())
+  [env.FRONTEND_URL, ...env.CLIENT_URL.split(",")]
+    .filter((origin): origin is string => Boolean(origin))
+    .map((origin) => origin.trim().replace(/\/$/, ""))
     .filter(Boolean),
 );
+
+/** Resolved frontend base URL for redirects (prefers FRONTEND_URL, falls back to CLIENT_URL[0]). */
+export const frontendUrl = (env.FRONTEND_URL ?? allowedOrigins[0] ?? "http://localhost:3000").replace(/\/$/, "");
+
+/** Resolved backend base URL for gateway callbacks (prefers BACKEND_URL, falls back to PUBLIC_API_URL). */
+export const backendUrl = (env.BACKEND_URL ?? env.PUBLIC_API_URL).replace(/\/$/, "");
 
 export type Env = typeof env;
 

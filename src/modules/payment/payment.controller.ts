@@ -1,12 +1,10 @@
 import type { Request, Response } from "express";
-import { allowedOrigins } from "../../config/env.js";
+import { frontendUrl } from "../../config/env.js";
 import type { AuthContext } from "../../middlewares/auth.js";
 import { asyncHandler } from "../../shared/async-handler.js";
 import { sendSuccess } from "../../shared/api-response.js";
 import type { PaymentQueryInput } from "./payment.schema.js";
 import { PaymentService } from "./payment.service.js";
-
-const clientBaseUrl = () => (allowedOrigins[0] ?? "http://localhost:3000").replace(/\/$/, "");
 
 function wantsHtmlRedirect(req: Request): boolean {
   const accept = req.headers.accept ?? "";
@@ -17,14 +15,30 @@ function redirectPaymentResult(res: Response, page: "success" | "fail" | "cancel
   const params = new URLSearchParams();
   if (tranId) params.set("tran_id", tranId);
   const query = params.toString();
-  res.redirect(303, `${clientBaseUrl()}/payment/${page}${query ? `?${query}` : ""}`);
+  res.redirect(303, `${frontendUrl}/payment/${page}${query ? `?${query}` : ""}`);
 }
 
 const initiate = asyncHandler(async (req, res) => {
-  sendSuccess(res, await PaymentService.initiate(req.auth as AuthContext, req.body.appointmentId), {
-    status: 201,
-    message: "Payment session created.",
-  });
+  const { gatewayUrl, payment } = await PaymentService.initiate(
+    req.auth as AuthContext,
+    req.body.appointmentId,
+  );
+
+  sendSuccess(
+    res,
+    {
+      paymentId: String(payment._id),
+      transactionId: payment.transactionId,
+      amount: payment.amount,
+      currency: payment.currency,
+      status: payment.status === "Initiated" ? "PENDING" : payment.status.toUpperCase(),
+      gatewayUrl,
+    },
+    {
+      status: 201,
+      message: "Payment initialized successfully",
+    },
+  );
 });
 
 const success = asyncHandler(async (req, res) => {
@@ -112,9 +126,27 @@ const byTransaction = asyncHandler(async (req, res) => {
   );
 });
 
+const byAppointment = asyncHandler(async (req, res) => {
+  sendSuccess(
+    res,
+    await PaymentService.listByAppointment(req.auth as AuthContext, String(req.params.appointmentId)),
+  );
+});
+
 const all = asyncHandler(async (req, res) => {
   const { items, meta } = await PaymentService.listAll(req.query as PaymentQueryInput);
   sendSuccess(res, items, { meta });
 });
 
-export const PaymentController = { initiate, success, fail, cancel, ipn, mine, receipt, byTransaction, all };
+export const PaymentController = {
+  initiate,
+  success,
+  fail,
+  cancel,
+  ipn,
+  mine,
+  receipt,
+  byTransaction,
+  byAppointment,
+  all,
+};

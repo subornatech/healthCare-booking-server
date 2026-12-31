@@ -180,3 +180,64 @@ export const adminUpdateOperatorSchema = z
 export type AdminOperatorsQueryInput = z.infer<typeof adminOperatorsQuerySchema>;
 export type AdminCreateOperatorInput = z.infer<typeof adminCreateOperatorSchema>;
 export type AdminUpdateOperatorInput = z.infer<typeof adminUpdateOperatorSchema>;
+
+/* ── Admin-managed Clinic & Hospital organizations (reuses Operator) ── */
+
+const orgTypeEnum = z
+  .enum(["Clinic", "Hospital", "CLINIC", "HOSPITAL"])
+  .transform((value): "Clinic" | "Hospital" =>
+    value.toUpperCase() === "HOSPITAL" ? "Hospital" : "Clinic",
+  );
+
+export const adminOrganizationsQuerySchema = z
+  .object({
+    organizationType: orgTypeEnum.optional(),
+    status: z.enum(["active", "inactive"]).optional(),
+    search: z.string().trim().max(120).optional(),
+    page: z.coerce.number().int().min(1).optional(),
+    limit: z.coerce.number().int().min(1).max(50).optional(),
+  })
+  .strict();
+
+export const adminCreateOrganizationSchema = z
+  .object({
+    organizationType: orgTypeEnum,
+    name: z.string().trim().min(2, "Organization name must be at least 2 characters").max(150),
+    email: z.email("Enter a valid email address").toLowerCase(),
+    phone: z.string().trim().min(6, "Phone number is required").max(30),
+    address: z.string().trim().max(300).optional(),
+    city: z.string().trim().min(2, "City is required").max(100),
+    country: z.string().trim().min(2, "Country is required").max(100).default("Bangladesh"),
+    description: z.string().trim().max(2000).optional(),
+    logo: z.string().trim().url("Enter a valid logo URL").optional().or(z.literal("")),
+    openHours: z.string().trim().max(50).optional(),
+    closeHours: z.string().trim().max(50).optional(),
+    password: z
+      .string()
+      .min(6)
+      .max(128)
+      .refine((value) => isStrongEnough(value), { message: PASSWORD_POLICY_MESSAGE })
+      .optional(),
+  })
+  .strict();
+
+export const adminUpdateOrganizationSchema = z
+  .object({
+    organizationType: orgTypeEnum.optional(),
+    name: z.string().trim().min(2).max(150).optional(),
+    phone: z.string().trim().min(6).max(30).optional(),
+    address: z.string().trim().max(300).optional(),
+    city: z.string().trim().min(2).max(100).optional(),
+    country: z.string().trim().min(2).max(100).optional(),
+    description: z.string().trim().max(2000).optional(),
+    logo: z.string().trim().url("Enter a valid logo URL").optional().or(z.literal("")),
+    openHours: z.string().trim().max(50).optional(),
+    closeHours: z.string().trim().max(50).optional(),
+  })
+  .strict();
+
+export const organizationIdParamSchema = z.object({ id: objectId }).strict();
+
+export type AdminOrganizationsQueryInput = z.infer<typeof adminOrganizationsQuerySchema>;
+export type AdminCreateOrganizationInput = z.infer<typeof adminCreateOrganizationSchema>;
+export type AdminUpdateOrganizationInput = z.infer<typeof adminUpdateOrganizationSchema>;

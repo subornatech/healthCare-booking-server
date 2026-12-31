@@ -2,6 +2,7 @@
 import type { Types } from "mongoose";
 
 export type OperatorType = "Doctor" | "Clinic";
+export type OrganizationType = "Clinic" | "Hospital";
 export type VerificationStatus = "Pending" | "Approved" | "Rejected";
 
 export interface IOperator {
@@ -18,6 +19,8 @@ export interface IOperator {
   city: string;
   country: string;
   department?: Types.ObjectId;
+  /** Optional branch location reference for doctors/clinics. */
+  branch?: Types.ObjectId;
 
   // Doctor fields
   specialization?: string;
@@ -27,6 +30,8 @@ export interface IOperator {
 
   // Clinic fields
   clinicName?: string;
+  /** Distinguishes Clinic vs Hospital organizations while keeping operatorType backward-compatible. */
+  organizationType?: OrganizationType;
   services?: string[];
   /** Consultation modes offered — drives the `mode` search filter. */
   modes?: string[];

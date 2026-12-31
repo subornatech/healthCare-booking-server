@@ -1,7 +1,19 @@
 import { z } from "zod";
 
+const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
+
 export const initiatePaymentSchema = z
-  .object({ appointmentId: z.string().regex(/^[0-9a-fA-F]{24}$/) })
+  .object({
+    appointmentId: z
+      .string({
+        error: (issue) =>
+          issue.input === undefined
+            ? "appointmentId is required."
+            : "appointmentId must be a string.",
+      })
+      .min(1, "appointmentId is required.")
+      .regex(OBJECT_ID_REGEX, "appointmentId must be a valid 24-character MongoDB ObjectId."),
+  })
   .strict();
 
 /**

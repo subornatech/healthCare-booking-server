@@ -1,9 +1,10 @@
 import { Router } from "express";
 
 import { requireAuth, requireRole } from "../../middlewares/auth.js";
-import { validate } from "../../middlewares/validate.js";
+import { validate, validateRequest } from "../../middlewares/validate.js";
 import { PaymentController } from "./payment.controller.js";
-import { initiatePaymentSchema, paymentCallbackSchema, paymentQuerySchema } from "./payment.schema.js";
+import { paymentCallbackSchema, paymentQuerySchema } from "./payment.schema.js";
+import { PaymentValidation } from "./payment.validation.js";
 
 const router = Router();
 
@@ -20,10 +21,16 @@ router.post("/cancel", validate(paymentCallbackSchema), PaymentController.cancel
 router.post("/ipn", validate(paymentCallbackSchema), PaymentController.ipn);
 
 router.use(requireAuth);
-router.post("/initiate", requireRole("USER"), validate(initiatePaymentSchema), PaymentController.initiate);
+router.post(
+  "/initiate",
+  requireRole("USER"),
+  validateRequest(PaymentValidation.initiatePayment),
+  PaymentController.initiate,
+);
 router.get("/mine", requireRole("USER"), validate(paymentQuerySchema, "query"), PaymentController.mine);
 router.get("/my-payments", requireRole("USER"), validate(paymentQuerySchema, "query"), PaymentController.mine);
 router.get("/by-transaction/:tranId", PaymentController.byTransaction);
+router.get("/appointment/:appointmentId", PaymentController.byAppointment);
 router.get("/admin/all", requireRole("ADMIN"), validate(paymentQuerySchema, "query"), PaymentController.all);
 router.get("/:id/receipt", PaymentController.receipt);
 router.get("/:id", PaymentController.receipt);

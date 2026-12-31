@@ -8,7 +8,7 @@ import { Appointment } from "../appointment/appointment.model.js";
 import { OperatorService } from "../operator/operator.service.js";
 import type { ISlot } from "./slot.interface.js";
 import { Slot } from "./slot.model.js";
-import type { CreateSlotInput, SlotQueryInput, UpdateSlotInput } from "./slot.schema.js";
+import type { CreateBulkSlotsInput, CreateSlotInput, SlotQueryInput, UpdateSlotInput } from "./slot.schema.js";
 
 type SlotFilter = QueryFilter<ISlot>;
 
@@ -126,14 +126,22 @@ const remove = async (actor: AuthContext, id: string) => {
 
 const listPublic = async (query: SlotQueryInput) => {
   const pagination = parsePagination(query);
-  const filter: SlotFilter = { status: "Available" };
-  if (query.date) filter.date = dayStart(query.date);
+  const filter: SlotFilter = query.includeBooked
+    ? { status: { $in: ["Available", "Booked", "Blocked"] } }
+    : { status: "Available" };
+  if (query.date) {
+    filter.date = dayStart(query.date);
+  } else if (query.includeBooked) {
+    filter.date = { $gte: dayStart(new Date()) };
+  }
   if (query.operator) filter.operator = new Types.ObjectId(query.operator);
+  if (query.branch) filter.branch = new Types.ObjectId(query.branch);
   if (query.mode) filter.mode = query.mode;
 
   const [items, total] = await Promise.all([
     Slot.find(filter)
       .populate("operator", "name specialization operatorType consultationFee city")
+      .populate("branch", "name code city address status")
       .sort({ date: 1, startTime: 1, _id: 1 })
       .skip(pagination.skip)
       .limit(pagination.limit)
@@ -194,6 +202,7 @@ const listMine = async (actor: AuthContext) => {
       $project: {
         _id: 1,
         operator: 1,
+        branch: 1,
         date: 1,
         startTime: 1,
         endTime: 1,
@@ -257,4 +266,105 @@ const release = async (slotId: Types.ObjectId | string) =>
     { returnDocument: "after" },
   ).lean();
 
-export const SlotService = { create, update, remove, listPublic, listMine, getById, claim, release, dayStart };
+function timeToMinutes(value: string): number {
+  const [h, m] = value.split(":").map(Number);
+  return (h ?? 0) * 60 + (m ?? 0);
+}
+
+function minutesToTime(total: number): string {
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+/**
+ * Generate non-overlapping consultation slots for a single date window.
+ * Existing overlapping slots are skipped rather than failing the whole batch.
+ */
+const createBulk = async (actor: AuthContext, payload: CreateBulkSlotsInput) => {
+  const operator = await OperatorService.requireForUser(actor.userId);
+  const date = dayStart(payload.date);
+  if (isPastDay(date)) {
+    throw AppError.unprocessable("SLOT_IN_PAST", "Choose today or a future date for new slots.");
+  }
+
+  const startMin = timeToMinutes(payload.startTime);
+  const endMin = timeToMinutes(payload.endTime);
+  const step = payload.durationMinutes;
+
+  const candidateWindows: Array<{ startTime: string; endTime: string }> = [];
+  for (let t = startMin; t + step <= endMin; t += step) {
+    candidateWindows.push({
+      startTime: minutesToTime(t),
+      endTime: minutesToTime(t + step),
+    });
+  }
+
+  if (candidateWindows.length === 0) {
+    throw AppError.unprocessable(
+      "INVALID_TIME_RANGE",
+      `The time window must fit at least one ${step}-minute slot.`,
+    );
+  }
+
+  if (candidateWindows.length > 48) {
+    throw AppError.unprocessable(
+      "TOO_MANY_SLOTS",
+      "A single availability batch can create at most 48 slots.",
+    );
+  }
+
+  const existingSlots = await Slot.find({
+    operator: operator._id,
+    date,
+  })
+    .select("startTime endTime")
+    .lean();
+
+  const docsToCreate = candidateWindows
+    .filter(
+      (win) =>
+        !existingSlots.some(
+          (existing) => existing.startTime < win.endTime && existing.endTime > win.startTime,
+        ),
+    )
+    .map((win) => ({
+      operator: operator._id,
+      ...(payload.branch ? { branch: payload.branch } : {}),
+      date,
+      startTime: win.startTime,
+      endTime: win.endTime,
+      consultationFee: payload.consultationFee,
+      mode: payload.mode,
+      status: "Available" as const,
+    }));
+
+  const skippedCount = candidateWindows.length - docsToCreate.length;
+
+  if (docsToCreate.length === 0) {
+    throw AppError.conflict(
+      "SLOT_CONFLICT",
+      "All slots in that time range overlap with existing availability.",
+    );
+  }
+
+  const created = await Slot.insertMany(docsToCreate, { ordered: false });
+  return {
+    slots: created,
+    createdCount: created.length,
+    skippedCount,
+  };
+};
+
+export const SlotService = {
+  create,
+  createBulk,
+  update,
+  remove,
+  listPublic,
+  listMine,
+  getById,
+  claim,
+  release,
+  dayStart,
+};

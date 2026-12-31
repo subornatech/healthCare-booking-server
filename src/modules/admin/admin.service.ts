@@ -10,6 +10,7 @@ import { logger } from "../../shared/logger.js";
 import { PASSWORD_POLICY_MESSAGE, isStrongEnough } from "../../shared/password.js";
 import { AnalyticsService } from "../analytics/analytics.service.js";
 import { Appointment } from "../appointment/appointment.model.js";
+import { Branch } from "../branch/branch.model.js";
 import { Department } from "../department/department.model.js";
 import { NotificationService } from "../notification/notification.service.js";
 import type { IOperator } from "../operator/operator.interface.js";
@@ -31,9 +32,12 @@ import { AuditLog } from "./admin.model.js";
 import type {
   AdminAppointmentsQueryInput,
   AdminCreateOperatorInput,
+  AdminCreateOrganizationInput,
   AdminDoctorsQueryInput,
   AdminOperatorsQueryInput,
+  AdminOrganizationsQueryInput,
   AdminUpdateOperatorInput,
+  AdminUpdateOrganizationInput,
   AuditLogQueryInput,
   PendingDoctorsQueryInput,
   VerifyDoctorInput,
@@ -750,6 +754,201 @@ const deleteOperator = async (actor: AuthContext, id: string) => {
   return { _id: String(operator._id), deleted: true };
 };
 
+/* ── Admin-managed Clinic & Hospital organizations (reuses Operator) ── */
+
+function serializeOrganization(operator: OperatorLean, branchCount = 0) {
+  return {
+    _id: String(operator._id),
+    userId: operator.userId ? String(operator.userId) : null,
+    operatorType: operator.operatorType,
+    organizationType: operator.organizationType === "Hospital" ? "Hospital" : "Clinic",
+    name: operator.clinicName || operator.name,
+    clinicName: operator.clinicName || operator.name,
+    email: operator.email,
+    phone: operator.phone,
+    address: operator.address ?? "",
+    city: operator.city,
+    country: operator.country,
+    description: operator.bio ?? "",
+    logo: operator.profileImage ?? "",
+    openHours: operator.openHours ?? "",
+    closeHours: operator.closeHours ?? "",
+    isActive: operator.isActive !== false,
+    isVerified: Boolean(operator.isVerified),
+    verificationStatus: operator.verificationStatus ?? "Pending",
+    branchCount,
+    createdAt: operator.createdAt?.toISOString() ?? null,
+    updatedAt: operator.updatedAt?.toISOString() ?? null,
+  };
+}
+
+const listOrganizations = async (query: AdminOrganizationsQueryInput) => {
+  const pagination = parsePagination(query);
+  const filter: Record<string, unknown> = { operatorType: "Clinic" };
+
+  if (query.organizationType === "Hospital") {
+    filter.organizationType = "Hospital";
+  } else if (query.organizationType === "Clinic") {
+    filter.$or = [{ organizationType: "Clinic" }, { organizationType: { $exists: false } }, { organizationType: null }];
+  }
+
+  if (query.status === "active") filter.isActive = true;
+  if (query.status === "inactive") filter.isActive = false;
+
+  if (query.search) {
+    const pattern = new RegExp(escapeRegex(query.search.trim()), "i");
+    const searchClause = [
+      { clinicName: pattern },
+      { name: pattern },
+      { email: pattern },
+      { city: pattern },
+      { phone: pattern },
+    ];
+    if (filter.$or) {
+      filter.$and = [{ $or: filter.$or }, { $or: searchClause }];
+      delete filter.$or;
+    } else {
+      filter.$or = searchClause;
+    }
+  }
+
+  const [operators, total] = await Promise.all([
+    Operator.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(pagination.skip)
+      .limit(pagination.limit)
+      .lean(),
+    Operator.countDocuments(filter),
+  ]);
+
+  const orgIds = operators.map((op) => op._id);
+  const branchCounts = orgIds.length
+    ? await Branch.aggregate<{ _id: Types.ObjectId; count: number }>([
+        { $match: { parentOperator: { $in: orgIds } } },
+        { $group: { _id: "$parentOperator", count: { $sum: 1 } } },
+      ])
+    : [];
+  const countMap = new Map(branchCounts.map((row) => [String(row._id), row.count]));
+
+  const items = operators.map((op) =>
+    serializeOrganization(op as unknown as OperatorLean, countMap.get(String(op._id)) ?? 0),
+  );
+
+  return { items, meta: buildMeta(total, pagination) };
+};
+
+const createOrganization = async (actor: AuthContext, payload: AdminCreateOrganizationInput) => {
+  const result = await createOperatorAccount(actor, {
+    operatorType: "Clinic",
+    name: payload.name,
+    clinicName: payload.name,
+    email: payload.email,
+    phone: payload.phone,
+    address: payload.address,
+    city: payload.city,
+    country: payload.country,
+    bio: payload.description,
+    profileImage: payload.logo || undefined,
+    openHours: payload.openHours,
+    closeHours: payload.closeHours,
+    password: payload.password,
+  });
+
+  const operatorId = (result.operator as { _id?: string })._id;
+  const updated = await Operator.findByIdAndUpdate(
+    operatorId,
+    { $set: { organizationType: payload.organizationType } },
+    { returnDocument: "after" },
+  ).lean();
+
+  if (!updated) {
+    throw AppError.internal("Organization was created but could not be reloaded.");
+  }
+
+  return {
+    organization: serializeOrganization(updated as unknown as OperatorLean, 0),
+    temporaryPassword: result.temporaryPassword,
+  };
+};
+
+const getOrganization = async (id: string) => {
+  if (!Types.ObjectId.isValid(id)) {
+    throw AppError.notFound("Organization not found.", "ORGANIZATION_NOT_FOUND");
+  }
+  const operator = await Operator.findOne({ _id: id, operatorType: "Clinic" }).lean();
+  if (!operator) {
+    throw AppError.notFound("Organization not found.", "ORGANIZATION_NOT_FOUND");
+  }
+  const branchCount = await Branch.countDocuments({ parentOperator: operator._id });
+  return serializeOrganization(operator as unknown as OperatorLean, branchCount);
+};
+
+const updateOrganization = async (
+  actor: AuthContext,
+  id: string,
+  payload: AdminUpdateOrganizationInput,
+) => {
+  if (!Types.ObjectId.isValid(id)) {
+    throw AppError.notFound("Organization not found.", "ORGANIZATION_NOT_FOUND");
+  }
+  const existing = await Operator.findOne({ _id: id, operatorType: "Clinic" });
+  if (!existing) {
+    throw AppError.notFound("Organization not found.", "ORGANIZATION_NOT_FOUND");
+  }
+
+  if (payload.organizationType !== undefined) existing.organizationType = payload.organizationType;
+  if (payload.name !== undefined) {
+    existing.name = payload.name;
+    existing.clinicName = payload.name;
+  }
+  if (payload.phone !== undefined) existing.phone = payload.phone;
+  if (payload.address !== undefined) existing.address = payload.address;
+  if (payload.city !== undefined) existing.city = payload.city;
+  if (payload.country !== undefined) existing.country = payload.country;
+  if (payload.description !== undefined) existing.bio = payload.description;
+  if (payload.logo !== undefined) existing.profileImage = payload.logo;
+  if (payload.openHours !== undefined) existing.openHours = payload.openHours;
+  if (payload.closeHours !== undefined) existing.closeHours = payload.closeHours;
+
+  await existing.save();
+  await recordAudit(
+    actor,
+    "OPERATOR_UPDATED",
+    "OPERATOR",
+    existing._id,
+    `Updated organization ${existing.clinicName || existing.name}`,
+    { organizationType: existing.organizationType },
+  );
+
+  const branchCount = await Branch.countDocuments({ parentOperator: existing._id });
+  return serializeOrganization(existing.toObject() as unknown as OperatorLean, branchCount);
+};
+
+const setOrganizationStatus = async (actor: AuthContext, id: string, isActive: boolean) => {
+  if (!Types.ObjectId.isValid(id)) {
+    throw AppError.notFound("Organization not found.", "ORGANIZATION_NOT_FOUND");
+  }
+  const existing = await Operator.findOne({ _id: id, operatorType: "Clinic" }).select("_id").lean();
+  if (!existing) {
+    throw AppError.notFound("Organization not found.", "ORGANIZATION_NOT_FOUND");
+  }
+  return setDoctorStatus(actor, id, isActive);
+};
+
+const listOrganizationBranches = async (id: string) => {
+  if (!Types.ObjectId.isValid(id)) {
+    throw AppError.notFound("Organization not found.", "ORGANIZATION_NOT_FOUND");
+  }
+  const existing = await Operator.findOne({ _id: id, operatorType: "Clinic" }).select("_id").lean();
+  if (!existing) {
+    throw AppError.notFound("Organization not found.", "ORGANIZATION_NOT_FOUND");
+  }
+  return Branch.find({ parentOperator: existing._id })
+    .populate("departments", "name slug icon isActive")
+    .sort({ createdAt: -1, _id: -1 })
+    .lean();
+};
+
 export const AdminService = {
   listDoctors,
   pendingDoctors,
@@ -766,4 +965,10 @@ export const AdminService = {
   getOperator,
   updateOperator,
   deleteOperator,
+  listOrganizations,
+  createOrganization,
+  getOrganization,
+  updateOrganization,
+  setOrganizationStatus,
+  listOrganizationBranches,
 };

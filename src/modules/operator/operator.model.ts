@@ -1,5 +1,5 @@
 import mongoose, { Schema } from "mongoose";
-import { IOperator, OperatorType, type VerificationStatus } from "./operator.interface.js";
+import { IOperator, OperatorType, type OrganizationType, type VerificationStatus } from "./operator.interface.js";
 
 
 const operatorSchema = new  Schema<IOperator>(
@@ -66,6 +66,13 @@ department: {
     index: true,
    },
 
+branch: {
+    type: Schema.Types.ObjectId,
+    ref: "Branch",
+    default: null,
+    index: true,
+   },
+
 //    Doctor fields
    specialization:{
     type:String,
@@ -103,7 +110,15 @@ department: {
     required: function (this: IOperator) {
         return this.operatorType === "Clinic";
       },
-   }, 
+   },
+
+   // Backward-compatible subtype for organizations (`operatorType === "Clinic"`).
+   organizationType: {
+     type: String,
+     enum: ["Clinic", "Hospital"] satisfies OrganizationType[],
+     default: "Clinic",
+     index: true,
+   },
 
    services:{
     type:[String],
