@@ -45,21 +45,37 @@ const success = asyncHandler(async (req, res) => {
 });
 
 const fail = asyncHandler(async (req, res) => {
-  const payment = await PaymentService.markFailure(req.body, "Failed");
-  if (wantsHtmlRedirect(req)) {
-    redirectPaymentResult(res, "fail", payment.transactionId);
-    return;
+  try {
+    const payment = await PaymentService.markFailure(req.body, "Failed");
+    if (wantsHtmlRedirect(req)) {
+      redirectPaymentResult(res, "fail", payment.transactionId);
+      return;
+    }
+    sendSuccess(res, payment);
+  } catch (error) {
+    if (wantsHtmlRedirect(req)) {
+      redirectPaymentResult(res, "fail", typeof req.body?.tran_id === "string" ? req.body.tran_id : undefined);
+      return;
+    }
+    throw error;
   }
-  sendSuccess(res, payment);
 });
 
 const cancel = asyncHandler(async (req, res) => {
-  const payment = await PaymentService.markFailure(req.body, "Cancelled");
-  if (wantsHtmlRedirect(req)) {
-    redirectPaymentResult(res, "cancel", payment.transactionId);
-    return;
+  try {
+    const payment = await PaymentService.markFailure(req.body, "Cancelled");
+    if (wantsHtmlRedirect(req)) {
+      redirectPaymentResult(res, "cancel", payment.transactionId);
+      return;
+    }
+    sendSuccess(res, payment);
+  } catch (error) {
+    if (wantsHtmlRedirect(req)) {
+      redirectPaymentResult(res, "cancel", typeof req.body?.tran_id === "string" ? req.body.tran_id : undefined);
+      return;
+    }
+    throw error;
   }
-  sendSuccess(res, payment);
 });
 
 /** Server-to-server IPN webhook — always JSON, idempotent via `verify` / `markFailure`. */

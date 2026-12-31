@@ -1,6 +1,7 @@
 import type { AuthContext } from "../../middlewares/auth.js";
 import { asyncHandler } from "../../shared/async-handler.js";
 import { sendSuccess } from "../../shared/api-response.js";
+import { PaymentService } from "../payment/payment.service.js";
 import type { PaymentQueryInput } from "../payment/payment.schema.js";
 import type { ListUsersQueryInput } from "../user/user.schema.js";
 import type {
@@ -60,6 +61,10 @@ const listUsers = asyncHandler(async (req, res) => {
 const listTransactions = asyncHandler(async (req, res) => {
   const { items, meta } = await AdminService.listTransactions(req.query as PaymentQueryInput);
   sendSuccess(res, items, { meta });
+});
+
+const getTransactionsSummary = asyncHandler(async (_req, res) => {
+  sendSuccess(res, await PaymentService.getSummary());
 });
 
 const getAnalytics = asyncHandler(async (_req, res) => {
@@ -133,6 +138,7 @@ export const AdminController = {
   setUserRole,
   listUsers,
   listTransactions,
+  getTransactionsSummary,
   getAnalytics,
   listAuditLogs,
   listAppointments,

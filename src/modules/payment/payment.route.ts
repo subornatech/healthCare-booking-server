@@ -22,8 +22,10 @@ router.post("/ipn", validate(paymentCallbackSchema), PaymentController.ipn);
 router.use(requireAuth);
 router.post("/initiate", requireRole("USER"), validate(initiatePaymentSchema), PaymentController.initiate);
 router.get("/mine", requireRole("USER"), validate(paymentQuerySchema, "query"), PaymentController.mine);
+router.get("/my-payments", requireRole("USER"), validate(paymentQuerySchema, "query"), PaymentController.mine);
 router.get("/by-transaction/:tranId", PaymentController.byTransaction);
 router.get("/admin/all", requireRole("ADMIN"), validate(paymentQuerySchema, "query"), PaymentController.all);
 router.get("/:id/receipt", PaymentController.receipt);
+router.get("/:id", PaymentController.receipt);
 
 export const PaymentRoutes = router;

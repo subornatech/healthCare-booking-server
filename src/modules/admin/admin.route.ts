@@ -3,6 +3,14 @@ import { Router } from "express";
 import { requireAuth, requireRole } from "../../middlewares/auth.js";
 import { validate } from "../../middlewares/validate.js";
 import { paymentQuerySchema } from "../payment/payment.schema.js";
+import { PrescriptionController } from "../prescription/prescription.controller.js";
+import { prescriptionListQuerySchema } from "../prescription/prescription.schema.js";
+import { ReviewController } from "../review/review.controller.js";
+import {
+  adminReviewQuerySchema,
+  moderateReviewSchema,
+  reviewIdParamSchema,
+} from "../review/review.schema.js";
 import { listUsersQuerySchema } from "../user/user.schema.js";
 import { AdminController } from "./admin.controller.js";
 import {
@@ -49,6 +57,7 @@ router.get("/users", validate(listUsersQuerySchema, "query"), AdminController.li
 router.patch("/users/:id/role", validate(adminSetRoleSchema), AdminController.setUserRole);
 
 router.get("/analytics", AdminController.getAnalytics);
+router.get("/transactions/summary", AdminController.getTransactionsSummary);
 router.get(
   "/transactions",
   validate(paymentQuerySchema, "query"),
@@ -60,5 +69,26 @@ router.get(
   AdminController.listAppointments,
 );
 router.get("/audit-logs", validate(auditLogQuerySchema, "query"), AdminController.listAuditLogs);
+
+// Prescription monitoring (read-only)
+router.get(
+  "/prescriptions",
+  validate(prescriptionListQuerySchema, "query"),
+  PrescriptionController.adminList,
+);
+
+// Patient review moderation
+router.get("/reviews", validate(adminReviewQuerySchema, "query"), ReviewController.adminList);
+router.patch(
+  "/reviews/:id/moderation",
+  validate(reviewIdParamSchema, "params"),
+  validate(moderateReviewSchema),
+  ReviewController.adminModerate,
+);
+router.delete(
+  "/reviews/:id",
+  validate(reviewIdParamSchema, "params"),
+  ReviewController.adminDelete,
+);
 
 export const AdminRoutes = router;

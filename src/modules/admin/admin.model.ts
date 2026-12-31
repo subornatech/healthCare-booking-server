@@ -12,6 +12,8 @@ const AUDIT_ACTIONS: AuditAction[] = [
   "OPERATOR_UPDATED",
   "OPERATOR_DELETED",
   "USER_ROLE_CHANGED",
+  "REVIEW_MODERATED",
+  "REVIEW_DELETED",
 ];
 
 const auditLogSchema = new Schema<IAuditLog>(
@@ -20,7 +22,7 @@ const auditLogSchema = new Schema<IAuditLog>(
     action: { type: String, enum: AUDIT_ACTIONS, required: true },
     targetType: {
       type: String,
-      enum: ["OPERATOR", "USER"] satisfies AuditTargetType[],
+      enum: ["OPERATOR", "USER", "REVIEW"] satisfies AuditTargetType[],
       required: true,
     },
     targetId: { type: Schema.Types.ObjectId, required: true },

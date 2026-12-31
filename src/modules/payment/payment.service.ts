@@ -21,10 +21,13 @@ function gatewayConfig() {
       "Payments are not configured on this server yet.",
     );
   }
+  const defaultBase = env.SSLCOMMERZ_IS_LIVE
+    ? "https://securepay.sslcommerz.com"
+    : "https://sandbox.sslcommerz.com";
   return {
     storeId: env.SSLCOMMERZ_STORE_ID,
     storePassword: env.SSLCOMMERZ_STORE_PASSWORD,
-    base: (env.SSLCOMMERZ_BASE_URL ?? "https://sandbox.sslcommerz.com").replace(/\/$/, ""),
+    base: (env.SSLCOMMERZ_BASE_URL ?? defaultBase).replace(/\/$/, ""),
   };
 }
 
@@ -48,8 +51,12 @@ const initiate = async (actor: AuthContext, appointmentId: Types.ObjectId | stri
   const patient = await User.findById(actor.userId).lean();
   if (!patient) throw AppError.notFound("User not found.", "USER_NOT_FOUND");
 
+  const isRetry = existing?.status === "Failed" || existing?.status === "Cancelled";
   const bookingReference = existing?.bookingReference ?? `BK-${Date.now()}-${randomBytes(3).toString("hex")}`;
-  const transactionId = existing?.transactionId ?? `TX-${bookingReference}`;
+  const transactionId =
+    existing && !isRetry
+      ? existing.transactionId
+      : `TX-${bookingReference}-${randomBytes(2).toString("hex")}`;
   const form = new URLSearchParams({
     store_id: config.storeId,
     store_passwd: config.storePassword,
@@ -96,9 +103,20 @@ const initiate = async (actor: AuthContext, appointmentId: Types.ObjectId | stri
   }
 
   const payment = existing
-    ? await Payment.findByIdAndUpdate(existing._id, {
-        $set: { amount: appointment.consultationFee, gatewayResponse: { sessionkey: gateway.sessionkey } },
-      }, { returnDocument: "after" })
+    ? await Payment.findByIdAndUpdate(
+        existing._id,
+        {
+          $set: {
+            transactionId,
+            amount: appointment.consultationFee,
+            status: "Initiated",
+            validationStatus: "Pending",
+            failureReason: "",
+            gatewayResponse: { sessionkey: gateway.sessionkey },
+          },
+        },
+        { returnDocument: "after" },
+      )
     : await Payment.create({
         appointment: appointment._id,
         patient: actor.userId,
@@ -107,6 +125,7 @@ const initiate = async (actor: AuthContext, appointmentId: Types.ObjectId | stri
         amount: appointment.consultationFee,
         currency: "BDT",
         status: "Initiated",
+        validationStatus: "Pending",
         gateway: GATEWAY,
         gatewayResponse: { sessionkey: gateway.sessionkey },
       });
@@ -131,6 +150,7 @@ async function gatewayStatus(config: ReturnType<typeof gatewayConfig>, valId: st
     currency?: string;
     bank_tran_id?: string;
     card_type?: string;
+    card_issuer?: string;
   };
 }
 
@@ -143,24 +163,49 @@ const verify = async (payload: PaymentCallbackInput) => {
   if (payment.status === "Paid") return payment; // idempotent IPN / double redirect
 
   const result = await gatewayStatus(config, payload.val_id);
-  if (result.status !== "VALID" || result.tran_id !== payment.transactionId) {
+  if (
+    (result.status !== "VALID" && result.status !== "VALIDATED") ||
+    result.tran_id !== payment.transactionId
+  ) {
     throw AppError.badRequest("PAYMENT_INVALID", "The gateway could not validate this transaction.");
   }
   if (Math.abs(Number(result.amount) - payment.amount) > 0.01 || result.currency !== payment.currency) {
     throw AppError.badRequest("PAYMENT_AMOUNT_MISMATCH", "The paid amount does not match the appointment fee.");
   }
 
-  payment.status = "Paid";
-  payment.paidAt = new Date();
-  // Keep only non-sensitive gateway fields.
-  payment.gatewayResponse = {
-    bank_tran_id: result.bank_tran_id,
-    card_type: result.card_type,
-    val_id: payload.val_id,
-  };
-  await payment.save();
-  await AppointmentService.confirmAfterPayment(payment.appointment);
-  return payment;
+  const paymentMethod = result.card_type || result.card_issuer || "";
+  const gatewayTransactionId = result.bank_tran_id || payload.val_id;
+
+  // Atomic transition prevents duplicate processing when redirect + IPN race.
+  const updated = await Payment.findOneAndUpdate(
+    { _id: payment._id, status: { $ne: "Paid" } },
+    {
+      $set: {
+        status: "Paid",
+        validationStatus: "Valid",
+        paidAt: new Date(),
+        gatewayTransactionId,
+        paymentMethod,
+        failureReason: "",
+        // Keep only non-sensitive gateway fields.
+        gatewayResponse: {
+          bank_tran_id: result.bank_tran_id,
+          card_type: result.card_type,
+          val_id: payload.val_id,
+        },
+      },
+    },
+    { returnDocument: "after" },
+  );
+
+  if (!updated) {
+    const alreadyPaid = await Payment.findById(payment._id);
+    if (alreadyPaid) return alreadyPaid;
+    throw AppError.notFound("Payment not found.", "PAYMENT_NOT_FOUND");
+  }
+
+  await AppointmentService.confirmAfterPayment(updated.appointment);
+  return updated;
 };
 
 const markFailure = async (payload: PaymentCallbackInput, outcome: "Failed" | "Cancelled") => {
@@ -174,12 +219,13 @@ const markFailure = async (payload: PaymentCallbackInput, outcome: "Failed" | "C
 
   if (payload.val_id) {
     const result = await gatewayStatus(config, payload.val_id);
-    if (result.status === "VALID") {
+    if (result.status === "VALID" || result.status === "VALIDATED") {
       throw AppError.conflict("PAYMENT_VALID", "The gateway reports this transaction as valid.");
     }
   }
 
   payment.status = outcome;
+  payment.validationStatus = "Invalid";
   payment.failureReason = outcome === "Cancelled" ? "Cancelled at the gateway" : "Payment failed at the gateway";
   await payment.save();
   await AppointmentService.cancelAfterPaymentFailure(
@@ -283,4 +329,54 @@ const listAll = async (query: PaymentQueryInput) => {
   return { items, meta: buildMeta(total, pagination) };
 };
 
-export const PaymentService = { initiate, verify, markFailure, listMine, receipt, getByTransactionId, listAll };
+/** Admin revenue & transaction status summary via MongoDB aggregation. */
+const getSummary = async () => {
+  const [stats] = await Payment.aggregate<{
+    totalPaidRevenue: number;
+    paidCount: number;
+    pendingCount: number;
+    failedCount: number;
+    cancelledCount: number;
+    refundedCount: number;
+    totalCount: number;
+  }>([
+    {
+      $group: {
+        _id: null,
+        totalPaidRevenue: {
+          $sum: { $cond: [{ $eq: ["$status", "Paid"] }, "$amount", 0] },
+        },
+        paidCount: { $sum: { $cond: [{ $eq: ["$status", "Paid"] }, 1, 0] } },
+        pendingCount: { $sum: { $cond: [{ $eq: ["$status", "Initiated"] }, 1, 0] } },
+        failedCount: { $sum: { $cond: [{ $eq: ["$status", "Failed"] }, 1, 0] } },
+        cancelledCount: { $sum: { $cond: [{ $eq: ["$status", "Cancelled"] }, 1, 0] } },
+        refundedCount: { $sum: { $cond: [{ $eq: ["$status", "Refunded"] }, 1, 0] } },
+        totalCount: { $sum: 1 },
+      },
+    },
+    { $project: { _id: 0 } },
+  ]);
+
+  return (
+    stats ?? {
+      totalPaidRevenue: 0,
+      paidCount: 0,
+      pendingCount: 0,
+      failedCount: 0,
+      cancelledCount: 0,
+      refundedCount: 0,
+      totalCount: 0,
+    }
+  );
+};
+
+export const PaymentService = {
+  initiate,
+  verify,
+  markFailure,
+  listMine,
+  receipt,
+  getByTransactionId,
+  listAll,
+  getSummary,
+};

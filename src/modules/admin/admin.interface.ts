@@ -9,9 +9,11 @@ export type AuditAction =
   | "OPERATOR_CREATED"
   | "OPERATOR_UPDATED"
   | "OPERATOR_DELETED"
-  | "USER_ROLE_CHANGED";
+  | "USER_ROLE_CHANGED"
+  | "REVIEW_MODERATED"
+  | "REVIEW_DELETED";
 
-export type AuditTargetType = "OPERATOR" | "USER";
+export type AuditTargetType = "OPERATOR" | "USER" | "REVIEW";
 
 export interface IAuditLog {
   /** Admin who performed the action — always injected from the session. */

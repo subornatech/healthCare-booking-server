@@ -31,6 +31,7 @@ const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().min(1).max(65535).default(8080),
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
+  DATABASE_NAME: z.string().min(1).default("healthCare-booking"),
 
   /** Comma-separated browser origins allowed by CORS. */
   CLIENT_URL: z.string().min(1).default("http://localhost:3000"),
@@ -52,6 +53,10 @@ const envSchema = z.object({
   // ── Phase 4: SSLCommerz Sandbox ──────────────────────────────────
   SSLCOMMERZ_STORE_ID: z.string().min(1).optional(),
   SSLCOMMERZ_STORE_PASSWORD: z.string().min(1).optional(),
+  SSLCOMMERZ_IS_LIVE: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
   SSLCOMMERZ_BASE_URL: z.string().min(1).optional(),
 
   // ── Phase 7: Gemini ──────────────────────────────────────────────

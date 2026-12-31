@@ -10,9 +10,9 @@ import { jwt } from "better-auth/plugins";
 import { APIError } from "better-auth/api";
 import { fromNodeHeaders, toNodeHandler } from "better-auth/node";
 import bcrypt from "bcryptjs";
-import { MongoClient } from "mongodb";
 
 import env, { allowedOrigins } from "./env.js";
+import { closeDB, createTrackedMongoDb, mongoClient, mongoDb } from "./db.js";
 import { PASSWORD_POLICY_MESSAGE, validatePasswordPolicy } from "../shared/password.js";
 import { logger } from "../shared/logger.js";
 
@@ -22,9 +22,6 @@ const BETTER_AUTH_SECRET = process.env.BETTER_AUTH_SECRET;
 if (!BETTER_AUTH_SECRET) {
   throw new Error("BETTER_AUTH_SECRET is required. Add it to api/.env");
 }
-
-const mongoClient = new MongoClient(env.DATABASE_URL);
-const database = mongoClient.db();
 
 const production = env.NODE_ENV === "production";
 const crossSiteCookies = production && allowedOrigins.some((origin) => origin.startsWith("https://"));
@@ -43,7 +40,11 @@ export const auth = betterAuth({
   appName: "CareSync",
   baseURL: env.BETTER_AUTH_URL ?? "http://localhost:8080/api/auth",
   secret: BETTER_AUTH_SECRET,
-  database: mongodbAdapter(database, { client: mongoClient }),
+  // Wrap the shared Db handle so Better Auth's fire-and-forget index builds
+  // are tracked and awaited inside `closeDB()` before the pool closes.
+  database: mongodbAdapter(createTrackedMongoDb(mongoDb), {
+    client: mongoClient,
+  }),
   trustedOrigins: [...allowedOrigins],
 
   emailAndPassword: {
@@ -119,5 +120,5 @@ log.info("Better Auth configured", {
 });
 
 export async function closeAuthDatabase(): Promise<void> {
-  await mongoClient.close();
+  await closeDB();
 }

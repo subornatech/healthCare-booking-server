@@ -15,7 +15,14 @@ const paymentSchema = new Schema<IPayment>(
       enum: ["Initiated", "Paid", "Failed", "Cancelled", "Refunded"],
       default: "Initiated",
     },
+    validationStatus: {
+      type: String,
+      enum: ["Pending", "Valid", "Invalid"],
+      default: "Pending",
+    },
     gateway: { type: String, default: "sslcommerz" },
+    gatewayTransactionId: { type: String, default: "" },
+    paymentMethod: { type: String, default: "" },
     gatewayResponse: { type: Schema.Types.Mixed, default: {} },
     paidAt: { type: Date, default: null },
     failureReason: { type: String, default: "" },
@@ -25,6 +32,8 @@ const paymentSchema = new Schema<IPayment>(
 
 paymentSchema.index({ patient: 1, createdAt: -1 });
 paymentSchema.index({ status: 1, createdAt: -1 });
+paymentSchema.index({ validationStatus: 1, createdAt: -1 });
 paymentSchema.index({ gateway: 1, createdAt: -1 });
+paymentSchema.index({ gatewayTransactionId: 1 }, { sparse: true });
 
 export const Payment = mongoose.models.Payment || mongoose.model<IPayment>("Payment", paymentSchema);
